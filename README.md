@@ -8,7 +8,8 @@
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?style=for-the-badge&logo=mysql&logoColor=white)
 ![ESP32](https://img.shields.io/badge/ESP32-WROOM--32-E7352C?style=for-the-badge&logo=espressif&logoColor=white)
 ![Thymeleaf](https://img.shields.io/badge/Thymeleaf-3.1-005F0F?style=for-the-badge&logo=thymeleaf&logoColor=white)
-![Status](https://img.shields.io/badge/Build-41%2F41_Passando-10B981?style=for-the-badge)
+![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![Status](https://img.shields.io/badge/Build-46%2F46_Passando-10B981?style=for-the-badge)
 
 <p align="center">
   <strong>Solução ciberfísica integrada para monitoramento contínuo, telemetria óptica em tempo real e detecção automática de paradas em esteiras transportadoras industriais.</strong>
@@ -37,10 +38,10 @@
 No setor de mineração e metalurgia (em especial no transporte contínuo de **bauxita**), as esteiras transportadoras são ativos críticos. Paradas não planejadas, rompimento de correia, desalinhamento transversal ou perda de movimento geram custos elevados de manutenção e riscos operacionais.
 
 O **SDAE** resolve esse problema unindo:
-* **Chão de Fábrica (IoT):** Microcontrolador **ESP32** com emissor laser (**KY-008**) e receptor fotossensível (**KY-018 LDR**) amostrando a **40 Hz (25 ms)** com histerese e debounce para detectar pulsos de movimento e interrupções no feixe.
-* **Autenticação de Dispositivo:** Envio de telemetria via HTTP `POST` autenticado por chave exclusiva por sensor (`X-API-Key` UUID com comparação em tempo constante).
+* **Chão de Fábrica (IoT Multissensorial):** Suporte tanto a sensor óptico (**Laser KY-008 + LDR KY-018**) com amostragem a **40 Hz** quanto a sensor inercial (**MPU-6050** via I2C a 50 Hz com acelerômetro 3 eixos e giroscópio para medição de vibração RMS/pico e velocidade angular).
+* **Autenticação e Transporte Seguro:** Envio de telemetria via HTTP/HTTPS `POST` autenticado por chave exclusiva por sensor (`X-API-Key` UUID com validação em tempo constante `MessageDigest.isEqual`).
 * **Servidor Central (Back-end):** Aplicação em **Spring Boot 3 (Java 21)** com arquitetura em camadas, watchdog automático (`@Scheduled` a cada 2 s), controle de acesso por papéis (**RBAC**) e trilha de auditoria persistida em MySQL.
-* **Supervisório Operacional (Front-end):** Dashboard em tempo real atualizado via polling a cada **2 segundos**, mapa dinâmico de esteiras, gráficos históricos de LDR (com **Chart.js** embarcado localmente para operar também offline) e exportação de relatórios em **PDF**.
+* **Supervisório Operacional (Front-end):** Dashboard em tempo real atualizado via polling a cada **2 segundos**, mapa dinâmico de esteiras, gráficos históricos de LDR e vibração (com **Chart.js** embarcado localmente para operar offline) e exportação de relatórios em **PDF**.
 
 ---
 
@@ -109,19 +110,20 @@ flowchart TD
 
 ## 🔌 Especificação do Hardware & IoT
 
-O nó de sensoriamento é baseado em eletrônica embarcada de baixo custo e amostragem de alta frequência (ver [`esp32/README-ESP32.md`](esp32/README-ESP32.md) e [`esp32/sdae_sensor_esteira/sdae_sensor_esteira.ino`](esp32/sdae_sensor_esteira/sdae_sensor_esteira.ino)):
+O nó de sensoriamento é baseado em eletrônica embarcada de baixo custo e amostragem de alta frequência (ver [`esp32/README-ESP32.md`](esp32/README-ESP32.md), [`esp32/README-MPU6050.md`](esp32/README-MPU6050.md) e os firmwares em [`esp32/`](esp32/)):
 
 | Componente | Função no Sistema | Ligação no ESP32 | Especificação Técnica |
 |---|---|---|---|
-| **ESP32-WROOM-32** | Amostragem 40 Hz, detecção de pulsos e envio HTTP | — | Dual Core 240 MHz, Wi-Fi 802.11 b/g/n, ADC 12 bits |
+| **ESP32-WROOM-32** | Amostragem de alta taxa, processamento e envio HTTP/HTTPS | — | Dual Core 240 MHz, Wi-Fi 802.11 b/g/n, ADC 12 bits |
 | **Laser KY-008** | Emissor óptico de feixe contínuo | `VCC → 3V3`, `GND → GND` | Comprimento de onda 650 nm (vermelho) |
 | **LDR KY-018** | Receptor óptico de intensidade luminosa | `VCC → 3V3`, `GND → GND`, `AO → GPIO 34 (ADC1)` | Divisor de tensão com leitura analógica `0–4095` |
+| **MPU-6050 (GY-521)** | Acelerômetro 3 eixos + Giroscópio (vibração e velocidade angular) | `VCC → 3V3`, `GND → GND`, `SDA → GPIO 21`, `SCL → GPIO 22` | I2C 50 Hz, aceleração em $g$, velocidade angular em °/s |
+| **Ponte USB Serial** | Encaminhamento de telemetria USB para a API (sem Wi-Fi) | Conexão USB Serial PC | Script Python [`esp32/ponte_usb/sdae_usb_bridge.py`](esp32/ponte_usb/sdae_usb_bridge.py) |
 
 ### Algoritmo de Borda do ESP32
-1. No `setup()`, o ESP32 realiza uma leitura inicial do LDR para estabelecer o estado real do feixe (evitando pulso falso no boot).
-2. No `loop()`, o LDR é amostrado a cada **25 ms (40 Hz)** com **histerese** (`LDR_THRESHOLD ± 100`) e **debounce de pulso de 150 ms**.
-3. A cada **2,5 segundos**, o ESP32 envia um `POST` com `valorLdr`, `laserDetectado` e `pulsoDetectado` autenticado por `X-API-Key`.
-4. Se os pulsos cessarem por **15 segundos** (`STOP_TIMEOUT`), a esteira transita para **PARADA (`STOPPED`)** com alerta crítico; se o feixe for interrompido sem pulsos, o risco vai imediatamente para **CRÍTICO** com registro de evento `LASER_LOST` e alerta automático.
+1. **Sensor Óptico (Laser + LDR):** O LDR é amostrado a **40 Hz (25 ms)** com **histerese** (`LDR_THRESHOLD ± 100`) e **debounce de pulso de 150 ms**. Envia heartbeat e dados a cada 2,5 s via HTTP ou HTTPS criptografado (`USAR_HTTPS = 1`).
+2. **Sensor Inercial (MPU-6050):** Amostra a 50 Hz via I2C, compensa bias inicial e calcula em tempo real a vibração RMS em $g$, pico em $g$ e velocidade angular em °/s.
+3. Se os pulsos cessarem por **15 segundos** (`STOP_TIMEOUT`), a esteira transita para **PARADA (`STOPPED`)** com alerta crítico; se o feixe for interrompido sem pulsos, o risco vai imediatamente para **CRÍTICO** com registro de evento `LASER_LOST`.
 
 ---
 
@@ -298,14 +300,20 @@ cd Sistema-de-monitoramento-de-esteiras
 ```
 
 ### 2. Configurar o Banco de Dados MySQL
-A URL padrão já inclui `createDatabaseIfNotExist=true` e parâmetros de compatibilidade com MySQL 8 (`allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=America/Sao_Paulo`). Caso deseje usar outra senha/host, exporte as variáveis de ambiente descritas em [`README-SETUP.md`](README-SETUP.md):
+Copie o arquivo `.env.example` para `.env` na raiz do projeto (o arquivo `.env` já está no `.gitignore` para proteção das suas credenciais):
 ```bash
-export SPRING_DATASOURCE_URL="jdbc:mysql://localhost:3306/sdae?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=America/Sao_Paulo"
+cp .env.example .env
+```
+Ou exporte as variáveis no terminal (ver detalhes em [`README-SETUP.md`](README-SETUP.md)):
+```bash
+export SPRING_DATASOURCE_URL="jdbc:mysql://localhost:3306/sdae?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=America/Sao_Paulo"
 export SPRING_DATASOURCE_USERNAME="root"
 export SPRING_DATASOURCE_PASSWORD="sua_senha_mysql"
 ```
 
 ### 3. Compilar e Iniciar a Aplicação
+
+#### Opção A — Execução Direta (Maven Wrapper)
 Utilize o Maven Wrapper incluso no projeto (não necessita Maven instalado globalmente):
 
 **No Windows (PowerShell / Prompt de Comando):**
@@ -316,6 +324,13 @@ Utilize o Maven Wrapper incluso no projeto (não necessita Maven instalado globa
 **No Linux ou macOS:**
 ```bash
 ./mvnw spring-boot:run
+```
+
+#### Opção B — Container Docker ou Nuvem
+O projeto inclui suporte a containerização multi-stage e deploy em nuvem (ver [`DEPLOY.md`](DEPLOY.md)):
+```bash
+docker build -t sdae-app .
+docker run -p 8080:8080 -e SPRING_DATASOURCE_URL="jdbc:mysql://host.docker.internal:3306/sdae" sdae-app
 ```
 
 O servidor inicializará na porta **`8080`**:
@@ -354,11 +369,17 @@ Para apresentar o projeto em menos de 10 minutos com dados reais no MySQL:
    * Abra `/dashboard` (atualização automática a cada 2 s).
    * Com o ESP32 ligado — ou simulando via `curl` com o ID e a `X-API-Key` do sensor cadastrado:
      ```bash
-     # Movimento normal (coloca a esteira em RUNNING)
+     # Movimento normal com sensor óptico (coloca a esteira em RUNNING)
      curl -X POST http://localhost:8080/api/sensores/1/leitura \
        -H "Content-Type: application/json" \
        -H "X-API-Key: SUA_API_KEY_AQUI" \
        -d '{"valorLdr": 2200, "laserDetectado": true, "pulsoDetectado": true}'
+
+     # Telemetria com sensor inercial MPU-6050 (vibração RMS/pico e velocidade angular)
+     curl -X POST http://localhost:8080/api/sensores/1/leitura \
+       -H "Content-Type: application/json" \
+       -H "X-API-Key: SUA_API_KEY_AQUI" \
+       -d '{"vibracaoRmsG": 0.045, "vibracaoPicoG": 0.082, "gyroPicoDps": 12.4, "sensorOk": true, "pulsoDetectado": true}'
 
      # Interrupção do feixe sem pulso (dispara alerta CRÍTICO e evento LASER_LOST imediatamente)
      curl -X POST http://localhost:8080/api/sensores/1/leitura \
@@ -374,7 +395,7 @@ Para apresentar o projeto em menos de 10 minutos com dados reais no MySQL:
 
 ## 🧪 Testes Automatizados
 
-O projeto conta com **41 testes automatizados** (usando banco H2 em memória restrito ao escopo `test`) abrangendo controladores REST, integração ESP32, disparo de alertas, preservação de telemetria em edição, filtro de período do gráfico, autenticação/RBAC e soft-delete em cascata.
+O projeto conta com **46 testes automatizados** (usando banco H2 em memória restrito ao escopo `test`) abrangendo controladores REST, integração ESP32 (Laser + MPU-6050), disparo de alertas, preservação de telemetria em edição, filtro de período do gráfico, autenticação/RBAC e soft-delete em cascata.
 
 Para rodar todos os testes:
 ```bash
@@ -385,7 +406,7 @@ Para rodar todos os testes:
 Resultado esperado:
 ```text
 [INFO] Results:
-[INFO] Tests run: 41, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 46, Failures: 0, Errors: 0, Skipped: 0
 [INFO] BUILD SUCCESS
 ```
 
