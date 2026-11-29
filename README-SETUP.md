@@ -8,7 +8,7 @@ O sistema possui valores padrão locais em `src/main/resources/application.prope
 
 ```bash
 # Variáveis de conexão com o MySQL
-export SPRING_DATASOURCE_URL="jdbc:mysql://localhost:3306/sdae?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=America/Sao_Paulo"
+export SPRING_DATASOURCE_URL="jdbc:mysql://localhost:3306/sdae?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=America/Sao_Paulo"
 export SPRING_DATASOURCE_USERNAME="root"
 export SPRING_DATASOURCE_PASSWORD="sua_senha_segura_aqui"
 ```
@@ -16,7 +16,7 @@ export SPRING_DATASOURCE_PASSWORD="sua_senha_segura_aqui"
 ### Exemplo para Windows (PowerShell)
 
 ```powershell
-$env:SPRING_DATASOURCE_URL = "jdbc:mysql://localhost:3306/sdae?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=America/Sao_Paulo"
+$env:SPRING_DATASOURCE_URL = "jdbc:mysql://localhost:3306/sdae?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=America/Sao_Paulo"
 $env:SPRING_DATASOURCE_USERNAME = "root"
 $env:SPRING_DATASOURCE_PASSWORD = "sua_senha_segura_aqui"
 
@@ -27,7 +27,7 @@ $env:SPRING_DATASOURCE_PASSWORD = "sua_senha_segura_aqui"
 ### Exemplo para Linux/Mac (Bash)
 
 ```bash
-export SPRING_DATASOURCE_URL="jdbc:mysql://localhost:3306/sdae?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=America/Sao_Paulo"
+export SPRING_DATASOURCE_URL="jdbc:mysql://localhost:3306/sdae?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=America/Sao_Paulo"
 export SPRING_DATASOURCE_USERNAME="root"
 export SPRING_DATASOURCE_PASSWORD="sua_senha_segura_aqui"
 
