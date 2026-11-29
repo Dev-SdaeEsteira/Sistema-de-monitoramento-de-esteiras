@@ -32,24 +32,18 @@ public class BruteForceProtectionFilter extends OncePerRequestFilter {
 
         String requestURI = request.getRequestURI();
 
-        // Apply brute force protection only to POST login requests
-        if ("POST".equalsIgnoreCase(request.getMethod())
-                && (requestURI.equals("/login") || requestURI.equals("/api/auth/login"))) {
+        // Aplica proteção contra força bruta em requisições de formulário POST /login
+        // (A API REST /api/auth/login gerencia o bloqueio diretamente no AuthRestController com parsing JSON)
+        if ("POST".equalsIgnoreCase(request.getMethod()) && requestURI.equals("/login")) {
             String clientIP = getClientIP(request);
             String loginIdentifier = getLoginIdentifier(request);
 
-            // Use both IP and login identifier for blocking
+            // Bloqueia com base na combinação de IP e identificador de login
             String blockKey = clientIP + ":" + loginIdentifier;
 
             if (loginAttemptService.isBlocked(blockKey)) {
                 log.warn("Tentativa de login bloqueada para IP: {}, Identificador: {}", clientIP, loginIdentifier);
-                if (requestURI.equals("/login")) {
-                    response.sendRedirect("/login?bloqueado=true");
-                    return;
-                }
-                response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-                response.setContentType("application/json;charset=UTF-8");
-                response.getWriter().write("{\"erro\":\"Muitas tentativas de login. Tente novamente em 15 minutos.\"}");
+                response.sendRedirect("/login?bloqueado=true");
                 return;
             }
         }
