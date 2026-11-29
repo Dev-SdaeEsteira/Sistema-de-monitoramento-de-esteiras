@@ -44,6 +44,7 @@ public class DataSeeder implements CommandLineRunner {
             String senhaInicial = System.getenv("ADMIN_INITIAL_PASSWORD");
             if (senhaInicial == null || senhaInicial.isBlank()) {
                 senhaInicial = "admin123";
+                log.warn("AVISO DE SEGURANÇA: Nenhuma senha inicial (ADMIN_INITIAL_PASSWORD) definida. Usando credenciais padrão temporárias. Altere a senha imediatamente no primeiro acesso!");
             }
 
             log.info("Nenhum funcionário cadastrado — criando administrador inicial ({}).", emailInicial);

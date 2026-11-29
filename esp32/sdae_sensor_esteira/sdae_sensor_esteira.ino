@@ -35,12 +35,21 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 
+// 0 = Servidor local na rede Wi-Fi via HTTP (ex.: 192.168.0.100:8080)
+// 1 = Servidor na nuvem via HTTPS criptografado (ex.: seu-app.onrender.com na porta 443)
+#define USAR_HTTPS 0
+
+#if USAR_HTTPS
+  #include <WiFiClientSecure.h>
+#endif
+
 // ── 1. CONFIGURAÇÃO DA REDE WI-FI ───────────────────────────────────────
 const char* WIFI_SSID     = "NOME_DA_SUA_REDE";
 const char* WIFI_PASSWORD = "SENHA_DA_SUA_REDE";
 
 // ── 2. CONFIGURAÇÃO DO SERVIDOR (Spring Boot) ───────────────────────────
-// Use o IP local da máquina onde o Spring Boot está rodando (ex: 192.168.0.100)
+// Local (USAR_HTTPS = 0): IP local da máquina onde o Spring Boot está rodando (ex: 192.168.0.100, porta 8080)
+// Nuvem (USAR_HTTPS = 1): domínio na nuvem (ex: sdae-app.onrender.com, porta 443)
 const char* SERVER_HOST = "192.168.0.100";
 const int   SERVER_PORT = 8080;
 
@@ -189,11 +198,20 @@ void enviarTelemetria() {
     }
 
     HTTPClient http;
+#if USAR_HTTPS
+    WiFiClientSecure clienteTls;
+    clienteTls.setInsecure(); // Aceita certificado TLS da nuvem sem pinning manual
+    String url = String("https://") + SERVER_HOST
+                 + (SERVER_PORT != 443 ? (String(":") + SERVER_PORT) : String(""))
+                 + "/api/sensores/" + String(SENSOR_ID) + "/leitura";
+    http.begin(clienteTls, url);
+    http.setTimeout(5000);
+#else
     String url = String("http://") + SERVER_HOST + ":" + SERVER_PORT
                  + "/api/sensores/" + String(SENSOR_ID) + "/leitura";
-
     http.begin(url);
-    http.setTimeout(2000); // 2 segundos de timeout para evitar travamento
+    http.setTimeout(2000);
+#endif
     http.addHeader("Content-Type", "application/json");
     http.addHeader("X-API-Key", API_KEY);
 
