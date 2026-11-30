@@ -118,8 +118,9 @@ async function apiFetch(url, options = {}) {
     }
   }
 
-    const resp = await fetch(API_BASE + url, {
+  const resp = await fetch(API_BASE + url, {
     credentials: 'same-origin',
+    cache: 'no-store',
     ...options,
     headers,
   });
@@ -156,6 +157,7 @@ const Auth = {
     const resp = await fetch(API_BASE + '/auth/login', {
       method: 'POST',
       credentials: 'same-origin',
+      cache: 'no-store',
       headers,
       body: JSON.stringify({ login, senha })
     });

@@ -80,6 +80,14 @@ public class SensorService {
     public long             contarPorNivelRisco(NivelRisco n)  { return sensorRepository.countByNivelRisco(n); }
     public double           buscarMaiorLeitura()               { Double max = sensorRepository.findMaxLeituraAtual(); return max != null ? max : 0.0; }
     
+    /** Limpa o cache em memória de debounce/estado de alertas para um sensor específico. */
+    public void limparCacheAlerta(Long sensorId) {
+        if (sensorId != null) {
+            ultimoAlertaPorSensor.remove(sensorId);
+            ultimoNivelPorSensor.remove(sensorId);
+        }
+    }
+
     @Transactional
     public void deletar(Long id) { 
         sensorRepository.findById(id).ifPresent(sensor -> {
@@ -89,8 +97,7 @@ public class SensorService {
             sensorRepository.save(sensor);
             
             // Limpar cache de alertas
-            ultimoAlertaPorSensor.remove(id);
-            ultimoNivelPorSensor.remove(id);
+            limparCacheAlerta(id);
             
             // Registrar auditoria
             String detalhes = String.format("Modelo: %s, Esteira: %s", 

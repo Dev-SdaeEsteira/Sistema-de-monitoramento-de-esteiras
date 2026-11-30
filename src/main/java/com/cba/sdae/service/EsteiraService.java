@@ -26,17 +26,20 @@ public class EsteiraService {
     private final AuditoriaService     auditoriaService;
     private final EventoEsteiraService eventoService;
     private final AlertaRepository     alertaRepository;
+    private final SensorService        sensorService;
 
     public EsteiraService(EsteiraRepository esteiraRepository,
                           SensorRepository sensorRepository,
                           AuditoriaService auditoriaService,
                           EventoEsteiraService eventoService,
-                          AlertaRepository alertaRepository) {
+                          AlertaRepository alertaRepository,
+                          SensorService sensorService) {
         this.esteiraRepository = esteiraRepository;
         this.sensorRepository  = sensorRepository;
         this.auditoriaService  = auditoriaService;
         this.eventoService     = eventoService;
         this.alertaRepository  = alertaRepository;
+        this.sensorService     = sensorService;
     }
 
     // Retorna todas as esteiras
@@ -159,6 +162,7 @@ public class EsteiraService {
                 sensor.setExcluidoEm(agora);
                 sensor.setExcluidoPor(usuario);
                 sensorRepository.save(sensor);
+                sensorService.limparCacheAlerta(sensor.getId());
                 auditoriaService.registrar("EXCLUIR", "SENSOR", sensor.getId(), usuario,
                         String.format("Excluído em cascata com a esteira '%s' (ID %d)", esteira.getNome(), id));
             }

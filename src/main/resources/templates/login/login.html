@@ -417,7 +417,7 @@
         if (params.has('logout')) return;
 
         try {
-            const r = await fetch('/api/auth/me', { credentials: 'same-origin' });
+            const r = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' });
             if (r.ok) {
                 const d = await r.json();
                 if (typeof Sessao !== 'undefined') Sessao.salvar(d.nome, d.nivel, d.login);
