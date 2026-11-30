@@ -1,5 +1,6 @@
 /* =========================================================================
-   SDAE — Firmware ESP32 para Sensor de Obstáculo Infravermelho HW-201
+   SDAE — Firmware para Sensor de Obstáculo Infravermelho HW-201
+   Compatível com: ESP32 (Wi-Fi + USB Serial) e Arduino Uno/Nano (USB Serial)
    =========================================================================
    Objetivo do Hardware:
      Módulo HW-201 (Emissor + Receptor IR com comparador LM393).
@@ -10,28 +11,48 @@
        - A saída OUT vai para nível lógico LOW (0V).
      Quando o caminho está desobstruído:
        - O LED indicador verde do módulo APAGA.
-       - A saída OUT fica em nível lógico HIGH (3.3V).
+       - A saída OUT fica em nível lógico HIGH.
 
    Estados da Esteira (SDAE):
      - ESTEIRA EM FUNCIONAMENTO (RUNNING): Peças/pulsos passando periodicamente.
      - ESTEIRA PARADA (STOPPED): Sem pulsos pelo tempo configurado (ex: 15s).
 
-   Ligações Físicas (ESP32):
-     HW-201           ESP32
-     ----------------------------------------
-     VCC       -----> 3V3 (3.3V) ⚠️ NÃO LIGUE NO 5V!
-     GND       -----> GND
-     OUT       -----> GPIO 18 (ou outro pino digital livre)
+   Ligações Físicas:
+     No ESP32:
+       VCC -----> 3V3 (⚠️ NÃO ligue no 5V para proteger as portas do ESP32)
+       GND -----> GND
+       OUT -----> GPIO 18 (ou 19, 23)
+
+     No Arduino Uno / Nano:
+       VCC -----> 5V ou 3.3V
+       GND -----> GND
+       OUT -----> Pino D2 (Digital 2)
 
    Ajuste do Trimpot (Potenciômetro azul no módulo):
      Gire com uma chave de fenda pequena até o LED verde acender quando o
      objeto estiver a ~5 a 15 cm e apagar quando não houver nada na frente.
    ========================================================================= */
 
-#include <WiFi.h>
-#include <HTTPClient.h>
+#if defined(ESP32)
+  #include <WiFi.h>
+  #include <HTTPClient.h>
+  #define PLACA_NOME "ESP32"
+  #define TEM_WIFI 1
+  const int PINO_HW201 = 18;
+#elif defined(ESP8266)
+  #include <ESP8266WiFi.h>
+  #include <ESP8266HTTPClient.h>
+  #define PLACA_NOME "ESP8266"
+  #define TEM_WIFI 1
+  const int PINO_HW201 = 4;
+#else
+  // Arduino Uno, Nano, Mega, Leonardo
+  #define PLACA_NOME "Arduino (USB Serial)"
+  #define TEM_WIFI 0
+  const int PINO_HW201 = 2;
+#endif
 
-// ── 1. CONFIGURAÇÃO DA REDE WI-FI ───────────────────────────────────────
+// ── 1. CONFIGURAÇÃO DA REDE WI-FI (Apenas ESP32/ESP8266) ────────────────
 const char* WIFI_SSID     = "NOME_DA_SUA_REDE";
 const char* WIFI_PASSWORD = "SENHA_DA_SUA_REDE";
 
@@ -47,15 +68,13 @@ const int   SERVER_PORT = 8080;
 const long  SENSOR_ID = 1;
 const char* API_KEY   = "COLE_AQUI_A_CHAVE_DO_SENSOR";
 
-// ── 4. PINO E PARÂMETROS DO HW-201 ──────────────────────────────────────
-const int PINO_HW201 = 18; // Pino digital conectado ao OUT do sensor
-
+// ── 4. PARÂMETROS DO HW-201 ─────────────────────────────────────────────
 // No HW-201 com LM393:
 // LOW  (0) = Objeto detectado (LED verde aceso)
 // HIGH (1) = Desobstruído
 const int ESTADO_DETECCAO = LOW;
 
-// Intervalo mínimo entre detecções (filtro contra ruídos e trepidações da esteira)
+// Intervalo mínimo entre detecções (filtro contra trepidações da esteira)
 const unsigned long DEBOUNCE_MS = 120; // 120ms
 
 // ── 5. TEMPOS E AMOSTRAGEM ──────────────────────────────────────────────
@@ -77,6 +96,7 @@ unsigned long totalPulsos = 0;
 
 // ── CONEXÃO WI-FI ───────────────────────────────────────────────────────
 void conectarWifi() {
+#if TEM_WIFI
     if (WiFi.status() == WL_CONNECTED) return;
 
     Serial.print("[WiFi] Conectando a ");
@@ -95,11 +115,12 @@ void conectarWifi() {
     Serial.println();
 
     if (WiFi.status() == WL_CONNECTED) {
-        Serial.print("[WiFi] Conectado! IP do ESP32: ");
+        Serial.print("[WiFi] Conectado! IP da placa: ");
         Serial.println(WiFi.localIP());
     } else {
         Serial.println("[WiFi] Falha na conexao. Tentando novamente na proxima janela...");
     }
+#endif
 }
 
 // ── LEITURA DO HW-201 E DETECÇÃO DE PEÇAS ──────────────────────────────
@@ -135,17 +156,35 @@ void enviarTelemetria() {
     unsigned long tempoSemPulsos = (tempoUltimoPulso > 0) ? (agora - tempoUltimoPulso) : STOP_TIMEOUT_MS;
     bool esteiraParada = (tempoUltimoPulso == 0 || tempoSemPulsos >= STOP_TIMEOUT_MS);
 
-    // Relatório local no Monitor Serial
+    // Relatório amigável no Monitor Serial
     Serial.println("----------------------------------------------");
     Serial.print("Status: ");
     Serial.print(esteiraParada ? "[PARADA]" : "[EM FUNCIONAMENTO]");
-    Serial.print(" | Objeto presente agora: ");
+    Serial.print(" | Objeto presente: ");
     Serial.print(objetoPresenteAgora ? "SIM" : "NAO");
-    Serial.print(" | Pulsos na janela: ");
+    Serial.print(" | Pulsos janela: ");
     Serial.print(pulsosNaJanela);
-    Serial.print(" | Total acumulado: ");
+    Serial.print(" | Total pecas: ");
     Serial.println(totalPulsos);
 
+    // Monta payload compatível com o backend SDAE
+    // pulsoDetectado: se houve peças passando nesta janela
+    // laserDetectado: true se sensor está ativo e operante
+    String payload = "{";
+    payload += "\"pulsoDetectado\":";
+    payload += (pulsoDetectadoNestaJanela ? "true," : "false,");
+    payload += "\"laserDetectado\":";
+    payload += (objetoPresenteAgora ? "false," : "true,");
+    payload += "\"valorLdr\":";
+    payload += String(objetoPresenteAgora ? 100 : 900);
+    payload += "}";
+
+    // Linha especial para leitura via cabo USB (sdae_usb_bridge.py)
+    Serial.print("SDAE_JSON:");
+    Serial.println(payload);
+
+#if TEM_WIFI
+    // Se a placa tiver Wi-Fi (ESP32), envia direto via HTTP POST
     if (WiFi.status() != WL_CONNECTED) {
         conectarWifi();
         if (WiFi.status() != WL_CONNECTED) {
@@ -165,18 +204,6 @@ void enviarTelemetria() {
     http.addHeader("Content-Type", "application/json");
     http.addHeader("X-API-Key", API_KEY);
 
-    // Monta payload compatível com o backend SDAE
-    // pulsoDetectado: se houve peças passando nesta janela
-    // laserDetectado: true se sensor está ativo e operante
-    String payload = "{";
-    payload += "\"pulsoDetectado\":";
-    payload += (pulsoDetectadoNestaJanela ? "true," : "false,");
-    payload += "\"laserDetectado\":";
-    payload += (objetoPresenteAgora ? "false," : "true,");
-    payload += "\"valorLdr\":";
-    payload += String(objetoPresenteAgora ? 100 : 900);
-    payload += "}";
-
     int httpCode = http.POST(payload);
 
     if (httpCode > 0) {
@@ -189,6 +216,7 @@ void enviarTelemetria() {
     }
 
     http.end();
+#endif
 
     // Reseta janela para a próxima rodada
     pulsoDetectadoNestaJanela = false;
@@ -201,12 +229,17 @@ void setup() {
     delay(1000);
 
     Serial.println("\n==============================================");
-    Serial.println("  SDAE — Monitoramento de Esteira (ESP32)");
+    Serial.println("  SDAE — Monitoramento de Esteira");
+    Serial.print("  Placa: "); Serial.println(PLACA_NOME);
     Serial.println("  Sensor de Obstaculo IR: HW-201");
     Serial.println("==============================================");
-    Serial.print("Pino HW-201: GPIO "); Serial.println(PINO_HW201);
+    Serial.print("Pino HW-201: "); Serial.println(PINO_HW201);
     Serial.print("Sensor ID: "); Serial.println(SENSOR_ID);
+#if TEM_WIFI
     Serial.print("Servidor: http://"); Serial.print(SERVER_HOST); Serial.print(":"); Serial.println(SERVER_PORT);
+#else
+    Serial.println("Modo: Cabo USB Serial (use a ponte Python ou Wi-Fi)");
+#endif
     Serial.println("==============================================\n");
 
     // Configura pino do HW-201 como entrada com resistor de pull-up interno
@@ -215,7 +248,9 @@ void setup() {
     estadoAnteriorPino = digitalRead(PINO_HW201);
     objetoPresenteAgora = (estadoAnteriorPino == ESTADO_DETECCAO);
 
+#if TEM_WIFI
     conectarWifi();
+#endif
 }
 
 // ── LOOP PRINCIPAL ──────────────────────────────────────────────────────
