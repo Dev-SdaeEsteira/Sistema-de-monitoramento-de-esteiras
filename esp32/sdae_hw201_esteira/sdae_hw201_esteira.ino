@@ -57,16 +57,12 @@ const char* WIFI_SSID     = "NOME_DA_SUA_REDE";
 const char* WIFI_PASSWORD = "SENHA_DA_SUA_REDE";
 
 // ── 2. CONFIGURAÇÃO DO SERVIDOR (Spring Boot) ───────────────────────────
-// Use o IP da máquina onde o Spring Boot está rodando (ex: 192.168.0.100)
-// No Windows, descubra o seu IP abrindo o CMD e digitando: ipconfig
-const char* SERVER_HOST = "192.168.0.100";
+const char* SERVER_HOST = "10.86.198.62";
 const int   SERVER_PORT = 8080;
 
 // ── 3. IDENTIFICAÇÃO DO SENSOR ──────────────────────────────────────────
-// SENSOR_ID: ID exibido na tela de Sensores do sistema web
-// API_KEY: Chave copiada na tela "Editar Sensor" do sistema web
-const long  SENSOR_ID = 1;
-const char* API_KEY   = "COLE_AQUI_A_CHAVE_DO_SENSOR";
+const long  SENSOR_ID = 8;
+const char* API_KEY   = "REDACTED_API_KEY";
 
 // ── 4. PARÂMETROS DO HW-201 ─────────────────────────────────────────────
 // No HW-201 com LM393:
