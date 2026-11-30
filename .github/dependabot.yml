@@ -9,6 +9,12 @@ updates:
     labels:
       - "dependencies"
       - "security"
+    ignore:
+      # Ignora atualizações major incompatíveis com Spring Boot 3.x / Hibernate 6 / OpenPDF 1.x
+      - dependency-name: "org.springframework.boot:spring-boot-starter-parent"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "com.github.librepdf:openpdf"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "pip"
     directory: "/esp32/ponte_usb"
