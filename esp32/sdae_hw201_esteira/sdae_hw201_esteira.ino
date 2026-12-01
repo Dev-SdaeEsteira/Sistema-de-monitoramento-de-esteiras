@@ -75,7 +75,8 @@ const unsigned long DEBOUNCE_MS = 120; // 120ms
 
 // ── 5. TEMPOS E AMOSTRAGEM ──────────────────────────────────────────────
 const unsigned long INTERVALO_LEITURA_MS = 10;   // Lê o pino a cada 10ms (100Hz)
-const unsigned long INTERVALO_ENVIO_MS   = 2500; // Envia telemetria ao backend a cada 2.5s
+const unsigned long INTERVALO_ENVIO_MS   = 1000; // Envia telemetria ao backend a cada 1s
+const unsigned long ENVIO_MIN_MS         = 300;  // Envio imediato ao detectar peça (no máx. 1 a cada 300ms)
 const unsigned long STOP_TIMEOUT_MS     = 15000; // 15s sem pulsos = Esteira Parada
 
 // ── VARIÁVEIS DE ESTADO ─────────────────────────────────────────────────
@@ -259,8 +260,10 @@ void loop() {
         verificarSensor();
     }
 
-    // 2. Envio de telemetria a cada 2.5s
-    if (agora - ultimoTempoEnvio >= INTERVALO_ENVIO_MS) {
+    // 2. Envio de telemetria: a cada 1s, ou imediatamente quando uma peça é detectada
+    unsigned long desdeUltimoEnvio = agora - ultimoTempoEnvio;
+    if (desdeUltimoEnvio >= INTERVALO_ENVIO_MS ||
+        (pulsoDetectadoNestaJanela && desdeUltimoEnvio >= ENVIO_MIN_MS)) {
         ultimoTempoEnvio = agora;
         enviarTelemetria();
     }

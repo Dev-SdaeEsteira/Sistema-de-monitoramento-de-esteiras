@@ -477,9 +477,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   await carregarDashboard();
   await carregarGraficoLdr();
 
-  // Polling em tempo real a cada 2 segundos
+  // Polling em tempo real a cada 1 segundo
   setInterval(async () => {
     await carregarDashboard();
     await carregarGraficoLdr();
-  }, 2000);
+  }, 1000);
 });

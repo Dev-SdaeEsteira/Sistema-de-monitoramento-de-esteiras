@@ -286,8 +286,10 @@ def criar_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--url",
-        default="http://localhost:8080",
-        help="URL base do servidor Spring Boot (padrão: http://localhost:8080).",
+        default="http://127.0.0.1:8080",
+        help="URL base do servidor Spring Boot (padrão: http://127.0.0.1:8080). "
+             "Use 127.0.0.1 em vez de localhost: no Windows, 'localhost' tenta IPv6 (::1) "
+             "primeiro e pode atrasar cada envio em ~2s.",
     )
     parser.add_argument(
         "--sensor-id",
