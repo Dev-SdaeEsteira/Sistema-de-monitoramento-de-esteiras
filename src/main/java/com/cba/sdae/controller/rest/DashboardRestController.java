@@ -104,6 +104,8 @@ public class DashboardRestController {
                 map.put("sensorNome", prim.getModelo());
                 map.put("sensorTipo", prim.getTipo());
                 map.put("sensorMpu6050", prim.isMpu6050());
+                map.put("sensorHw201", prim.isHw201());
+                map.put("sensorObjetoDetectado", prim.isHw201() && !nuncaConectou && !Boolean.TRUE.equals(prim.getLaserDetectado()));
                 map.put("sensorNuncaConectou", nuncaConectou);
                 map.put("sensorValorLdr", prim.getUltimoValorLdr());
                 map.put("sensorLeituraAtual", prim.getLeituraAtual());
@@ -124,6 +126,8 @@ public class DashboardRestController {
             } else {
                 map.put("sensorNome", "Sem sensor");
                 map.put("sensorMpu6050", false);
+                map.put("sensorHw201", false);
+                map.put("sensorObjetoDetectado", false);
                 map.put("sensorNuncaConectou", true);
                 map.put("sensorValorLdr", 0);
                 map.put("sensorLeituraAtual", 0.0);
@@ -156,7 +160,7 @@ public class DashboardRestController {
     }
 
     /**
-     * Endpoint para dados do gráfico histórico (MPU-6050 e LDR).
+     * Endpoint para dados do gráfico histórico (MPU-6050, HW-201 IR e Laser + LDR).
      * Suporta períodos: 5m, 15m, 1h, 24h.
      */
     @GetMapping({"/grafico-ldr", "/grafico-telemetria"})
@@ -193,6 +197,8 @@ public class DashboardRestController {
             ponto.put("estado", l.getEstadoEsteira() != null ? l.getEstadoEsteira().name() : "STOPPED");
             ponto.put("porcentagem", l.getValor() != null ? l.getValor() : 0.0);
             ponto.put("temDadosMpu6050", l.isTemDadosMpu6050());
+            ponto.put("sensorHw201", l.isSensorHw201());
+            ponto.put("objetoDetectado", l.isSensorHw201() && !Boolean.TRUE.equals(l.getLaserDetectado()));
             ponto.put("vibracaoRms", l.getVibracaoRms());
             ponto.put("vibracaoPico", l.getVibracaoPico());
             ponto.put("velocidadeAngular", l.getVelocidadeAngular());

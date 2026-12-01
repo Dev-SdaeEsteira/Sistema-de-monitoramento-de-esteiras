@@ -342,4 +342,120 @@ class Mpu6050IntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.ativa").value(false))
                 .andExpect(jsonPath("$.estado").value("STOPPED"));
     }
+
+    @Test
+    @WithMockUser(username = "engenheiro", roles = "ENGENHEIRO")
+    @DisplayName("Suporte nativo HW-201 IR: passagem de peça sem falso alerta, obstrução contínua, APIs, telas MVC e PDF")
+    void suporteNativoHw201_passagemObstrucaoApisTelasEPdf() throws Exception {
+        Esteira esteiraIr = new Esteira("Esteira HW-201 Principal", "Linha 03", true);
+        esteiraIr.setEstado(EstadoEsteira.STOPPED);
+        esteiraIr = esteiraRepository.save(esteiraIr);
+
+        Sensor sensorIr = new Sensor();
+        sensorIr.setModelo("ESP32-HW201-01");
+        sensorIr.setTipo("Laser + LDR"); // Testa também o auto-alinhamento para HW-201 (Infravermelho IR)
+        sensorIr.setEsteira(esteiraIr);
+        sensorIr.setApiKey("CHAVE-HW201-TESTE-01");
+        sensorIr = sensorRepository.save(sensorIr);
+
+        // 1. Passagem de peças (3 pulsos na janela, objeto presente): RUNNING + NORMAL, SEM falso LASER_LOST nem alerta de risco
+        String payloadPassagem = """
+            {
+                "valorLdr": 100,
+                "laserDetectado": false,
+                "pulsoDetectado": true,
+                "objetoDetectado": true,
+                "pulsosNaJanela": 3
+            }
+        """;
+
+        mockMvc.perform(post("/api/sensores/" + sensorIr.getId() + "/leitura")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-API-Key", "CHAVE-HW201-TESTE-01")
+                        .content(payloadPassagem))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.tipo").value("HW-201 (Infravermelho IR)"))
+                .andExpect(jsonPath("$.estadoEsteira").value("RUNNING"))
+                .andExpect(jsonPath("$.nivelRisco").value("NORMAL"))
+                .andExpect(jsonPath("$.objetoDetectado").value(true))
+                .andExpect(jsonPath("$.quantidadePulsos").value(3));
+
+        List<EventoEsteira> eventosAposPassagem = eventoRepository.findByEsteira_IdOrderByDataHoraInicioDesc(
+                esteiraIr.getId(), PageRequest.of(0, 10));
+        assertThat(eventosAposPassagem).anyMatch(ev -> ev.getTipoEvento() == TipoEventoEsteira.START);
+        assertThat(eventosAposPassagem).noneMatch(ev -> ev.getTipoEvento() == TipoEventoEsteira.LASER_LOST);
+        assertThat(eventosAposPassagem).noneMatch(ev -> ev.getTipoEvento() == TipoEventoEsteira.IR_OBSTRUCTION);
+
+        List<Alerta> alertasAposPassagem = alertaRepository.findByEsteira_Id(esteiraIr.getId());
+        assertThat(alertasAposPassagem).noneMatch(a -> a.getNivelRisco() != NivelRisco.NORMAL);
+
+        // 2. Obstrução contínua (objeto parado em frente ao sensor, sem novo pulso): ATENCAO + evento IR_OBSTRUCTION + alerta HW-201
+        String payloadObstrucao = """
+            {
+                "valorLdr": 100,
+                "laserDetectado": false,
+                "pulsoDetectado": false,
+                "objetoDetectado": true,
+                "pulsosNaJanela": 0
+            }
+        """;
+
+        mockMvc.perform(post("/api/sensores/" + sensorIr.getId() + "/leitura")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-API-Key", "CHAVE-HW201-TESTE-01")
+                        .content(payloadObstrucao))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nivelRisco").value("ATENCAO"))
+                .andExpect(jsonPath("$.objetoDetectado").value(true))
+                .andExpect(jsonPath("$.quantidadePulsos").value(3));
+
+        List<EventoEsteira> eventosAposObstrucao = eventoRepository.findByEsteira_IdOrderByDataHoraInicioDesc(
+                esteiraIr.getId(), PageRequest.of(0, 10));
+        assertThat(eventosAposObstrucao).anyMatch(ev -> ev.getTipoEvento() == TipoEventoEsteira.IR_OBSTRUCTION);
+
+        List<Alerta> alertasAposObstrucao = alertaRepository.findByEsteira_Id(esteiraIr.getId());
+        assertThat(alertasAposObstrucao).anyMatch(a -> a.getNivelRisco() == NivelRisco.ATENCAO
+                && a.getMensagem().contains("HW-201"));
+
+        // 3. APIs de Dashboard e Gráfico devem expor sensorHw201 e objetoDetectado
+        mockMvc.perform(get("/api/dashboard"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.esteiras[?(@.nome == 'Esteira HW-201 Principal')].sensorHw201").value(org.hamcrest.Matchers.hasItem(true)))
+                .andExpect(jsonPath("$.esteiras[?(@.nome == 'Esteira HW-201 Principal')].sensorObjetoDetectado").value(org.hamcrest.Matchers.hasItem(true)));
+
+        mockMvc.perform(get("/api/dashboard/grafico-telemetria").param("esteiraId", String.valueOf(esteiraIr.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].sensorHw201").value(true))
+                .andExpect(jsonPath("$[0].objetoDetectado").value(true));
+
+        // 4. Telas MVC e PDF devem renderizar normalmente com sensor HW-201
+        mockMvc.perform(get("/dashboard"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Esteira HW-201 Principal")));
+
+        mockMvc.perform(get("/sensores"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("ESP32-HW201-01")))
+                .andExpect(content().string(containsString("Estado IR")));
+
+        mockMvc.perform(get("/sensores/detalhe/" + sensorIr.getId()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Histórico de Detecções IR (HW-201)")));
+
+        mockMvc.perform(get("/esteiras/detalhe/" + esteiraIr.getId()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Sensor Vinculado (HW-201 IR)")));
+
+        mockMvc.perform(get("/leituras"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("ESP32-HW201-01")));
+
+        byte[] pdfBytes = mockMvc.perform(get("/relatorios/exportar-pdf"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_PDF))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(pdfBytes.length).isGreaterThan(500);
+        assertThat(new String(pdfBytes, 0, 4)).isEqualTo("%PDF");
+    }
 }

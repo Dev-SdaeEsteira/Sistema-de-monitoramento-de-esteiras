@@ -115,7 +115,7 @@
                     <span class="stat-value" th:text="${esteira.ultimaComunicacaoTexto}">—</span>
                 </div>
                 <div class="stat-item"
-                     th:if="${sensoresVinculados == null or #lists.isEmpty(sensoresVinculados) or !#lists.isEmpty(sensoresVinculados.?[!mpu6050])}">
+                     th:if="${sensoresVinculados == null or #lists.isEmpty(sensoresVinculados) or !#lists.isEmpty(sensoresVinculados.?[!mpu6050 and !hw201])}">
                     <span class="stat-label">Limiar LDR (Threshold)</span>
                     <span class="stat-value" th:text="${esteira.ldrThreshold}">1800</span>
                 </div>
@@ -134,7 +134,7 @@
         <div class="card">
             <div class="card-head">
                 <div class="card-title"
-                     th:text="${sensoresVinculados != null and !#lists.isEmpty(sensoresVinculados) and sensoresVinculados[0].mpu6050} ? 'Sensor Vinculado (MPU-6050)' : 'Sensor Vinculado (Laser + LDR)'">Sensor Vinculado</div>
+                     th:text="${sensoresVinculados != null and !#lists.isEmpty(sensoresVinculados)} ? (${sensoresVinculados[0].hw201} ? 'Sensor Vinculado (HW-201 IR)' : (${sensoresVinculados[0].mpu6050} ? 'Sensor Vinculado (MPU-6050)' : 'Sensor Vinculado (Laser + LDR)')) : 'Sensor Vinculado'">Sensor Vinculado</div>
                 <span class="card-sub" th:text="${sensoresVinculados != null ? #lists.size(sensoresVinculados) : 0} + ' sensor(es)'">1 sensor</span>
             </div>
             <div class="card-body">
@@ -180,7 +180,15 @@
                                   th:text="${s.ultimoContato == null and s.ultimaLeitura == null} ? 'Aguardando sinal' : (${s.laserDetectado} ? 'OK (Respondendo)' : 'Falha I2C')">OK</span>
                         </div>
                     </th:block>
-                    <th:block th:unless="${s.mpu6050}">
+                    <th:block th:if="${s.hw201}">
+                        <div class="stat-item">
+                            <span class="stat-label">Estado IR (HW-201)</span>
+                            <span class="stat-value"
+                                  th:style="${s.ultimoContato == null and s.ultimaLeitura == null} ? 'color:#64748B;' : (${s.laserDetectado != null and !s.laserDetectado} ? 'color:#2563EB;' : 'color:#059669;')"
+                                  th:text="${s.ultimoContato == null and s.ultimaLeitura == null} ? 'Aguardando sinal' : (${s.laserDetectado != null and !s.laserDetectado} ? 'Peça Detectada' : 'Caminho Livre')">Caminho Livre</span>
+                        </div>
+                    </th:block>
+                    <th:block th:unless="${s.mpu6050 or s.hw201}">
                         <div class="stat-item">
                             <span class="stat-label">Valor LDR Atual</span>
                             <span class="stat-value" style="font-size:16px;color:#2563EB;" th:text="${s.ultimoValorLdr != null ? s.ultimoValorLdr : 0}">1820</span>
@@ -291,6 +299,7 @@
 
                 const labels = dados.map(d => d.hora);
                 const usaMpu = dados.some(d => d.temDadosMpu6050);
+                const usaHw201 = !usaMpu && dados.some(d => d.sensorHw201);
 
                 const ctx = document.getElementById('leituraChart')?.getContext('2d');
                 if (!ctx || typeof Chart === 'undefined') return;
@@ -337,6 +346,47 @@
                             scales: {
                                 yVib:  { type: 'linear', position: 'left', min: 0, title: { display: true, text: 'g' } },
                                 yGyro: { type: 'linear', position: 'right', min: 0, grid: { drawOnChartArea: false }, title: { display: true, text: '°/s' } }
+                            }
+                        }
+                    });
+                } else if (usaHw201) {
+                    const tit = document.getElementById('chartTituloEsteira');
+                    if (tit) tit.textContent = 'Gráfico Histórico — Detecções IR (HW-201)';
+                    const valoresIr = dados.map(d => (d.pulso ? 1 : (d.objetoDetectado ? 0.5 : 0)));
+                    chartInstance = new Chart(ctx, {
+                        type: 'line',
+                        data: {
+                            labels: labels.length > 0 ? labels : ['Sem dados'],
+                            datasets: [{
+                                label: 'Detecção IR HW-201 (Peça / Obstrução / Livre)',
+                                data: valoresIr.length > 0 ? valoresIr : [0],
+                                borderColor: '#059669',
+                                backgroundColor: 'rgba(5, 150, 105, 0.14)',
+                                stepped: true,
+                                fill: true,
+                                pointRadius: 3
+                            }]
+                        },
+                        options: {
+                            animation: false,
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: {
+                                legend: { labels: { font: { family: 'IBM Plex Mono' } } }
+                            },
+                            scales: {
+                                y: {
+                                    min: 0,
+                                    max: 1.1,
+                                    ticks: {
+                                        stepSize: 0.5,
+                                        font: { family: 'IBM Plex Mono' },
+                                        callback: v => v === 1 ? 'Peça' : (v === 0.5 ? 'Obstruído' : (v === 0 ? 'Livre' : ''))
+                                    }
+                                },
+                                x: {
+                                    ticks: { font: { family: 'IBM Plex Mono' } }
+                                }
                             }
                         }
                     });

@@ -95,10 +95,11 @@ function atualizarCardsEsteiras(esteiras) {
     const tempoLabel = estado === 'STOPPED' ? 'Parada há:' : (estado === 'RUNNING' ? 'Operando há:' : 'Tempo:');
     const tempoVal = estado === 'STOPPED' ? (e.tempoParadoFormatado || '00:00:00') : (e.tempoFuncionandoFormatado || '00:00:00');
     const isMpu = Boolean(e.sensorMpu6050);
-    const metricaLabel = isMpu ? 'Vibração / Giro' : 'LDR Atual';
+    const isHw201 = Boolean(e.sensorHw201);
+    const metricaLabel = isMpu ? 'Vibração / Giro' : (isHw201 ? 'Peças / Pulsos' : 'LDR Atual');
     const metricaVal = isMpu
       ? `${e.sensorVibracaoRms != null ? Number(e.sensorVibracaoRms).toFixed(3) : '0.000'}g · ${e.sensorVelocidadeAngular != null ? Number(e.sensorVelocidadeAngular).toFixed(1) : '0.0'}°/s`
-      : (e.sensorValorLdr ?? '—');
+      : (isHw201 ? `${e.sensorPulsos ?? 0} un.` : (e.sensorValorLdr ?? '—'));
 
     html += `
       <div class="esteira-card ${cardBorder}">
@@ -121,7 +122,7 @@ function atualizarCardsEsteiras(esteiras) {
             <span class="ec-item-val">${metricaVal}</span>
           </div>
           <div class="ec-item">
-            <span class="ec-item-lbl">${isMpu ? 'Último Mov.' : 'Último Pulso'}</span>
+            <span class="ec-item-lbl">${isMpu ? 'Último Mov.' : (isHw201 ? 'Última Peça' : 'Último Pulso')}</span>
             <span class="ec-item-val">${escapeHtml(e.ultimoPulsoTexto || '—')}</span>
           </div>
           <div class="ec-item">
@@ -161,9 +162,10 @@ function atualizarTabelaEsteiras(esteiras) {
     else if (e.estado === 'ERROR') chip = '<span class="chip chip-stop">⚠ Erro</span>';
 
     const isMpu = Boolean(e.sensorMpu6050);
+    const isHw201 = Boolean(e.sensorHw201);
     const telemetriaTxt = isMpu
       ? `${e.sensorVibracaoRms != null ? Number(e.sensorVibracaoRms).toFixed(3) : '0.000'}g / ${e.sensorVelocidadeAngular != null ? Number(e.sensorVelocidadeAngular).toFixed(1) : '0.0'}°/s`
-      : (e.sensorValorLdr ?? '—');
+      : (isHw201 ? `${e.sensorPulsos ?? 0} peças` : (e.sensorValorLdr ?? '—'));
 
     let sinalTxt;
     if (!e.sensorId) {
@@ -174,6 +176,10 @@ function atualizarTabelaEsteiras(esteiras) {
       sinalTxt = e.sensorLaser
         ? '<span style="color:#059669;font-weight:600;">MPU OK</span>'
         : '<span style="color:#DC2626;font-weight:600;">Falha I2C</span>';
+    } else if (isHw201) {
+      sinalTxt = e.sensorObjetoDetectado
+        ? '<span style="color:#2563EB;font-weight:600;">Peça Detectada</span>'
+        : '<span style="color:#059669;font-weight:600;">Livre (IR OK)</span>';
     } else {
       sinalTxt = e.sensorLaser
         ? '<span style="color:#059669;font-weight:600;">Detectado</span>'
@@ -217,8 +223,9 @@ function atualizarAnimacaoPrincipal(esteiras) {
   }
 
   const algumRodando = esteiras.some(e => e.estado === 'RUNNING');
-  const principal = esteiras[0];
-  const usaMpu = esteiras.some(e => e.sensorMpu6050);
+  const principal = esteiras.find(e => e.sensorConectado) || esteiras[0];
+  const usaHw201 = Boolean(principal.sensorHw201) || (!principal.sensorMpu6050 && esteiras.some(e => e.sensorHw201));
+  const usaMpu = Boolean(principal.sensorMpu6050) || (!usaHw201 && esteiras.some(e => e.sensorMpu6050));
 
   if (btrack) {
     if (algumRodando) btrack.classList.remove('halt');
@@ -239,7 +246,14 @@ function atualizarAnimacaoPrincipal(esteiras) {
     sub.textContent = `${principal.nome} (${principal.estadoDescricao || principal.estado})`;
   }
 
-  if (usaMpu) {
+  if (usaHw201) {
+    const eIr = esteiras.find(e => e.sensorHw201 && e.sensorConectado) || esteiras.find(e => e.sensorHw201) || principal;
+    const estadoIr = eIr.sensorNuncaConectou ? 'Aguardando' : (eIr.sensorObjetoDetectado ? 'Peça Detectada' : 'Caminho Livre');
+    if (title) title.textContent = 'Monitoramento Físico: HW-201 (Infravermelho IR)';
+    if (hwPin) hwPin.textContent = 'ESP32 GPIO 18 / Arduino D2 (HW-201 IR)';
+    if (beam) beam.textContent = `HW-201 IR: ${estadoIr} | Peças: ${eIr.sensorPulsos ?? 0}`;
+    if (modeTx) modeTx.textContent = 'Modo: Detecção de Passagem IR';
+  } else if (usaMpu) {
     const eMpu = esteiras.find(e => e.sensorMpu6050) || principal;
     const vib = eMpu.sensorVibracaoRms != null ? Number(eMpu.sensorVibracaoRms).toFixed(3) : '0.000';
     const giro = eMpu.sensorVelocidadeAngular != null ? Number(eMpu.sensorVelocidadeAngular).toFixed(1) : '0.0';
@@ -390,9 +404,12 @@ function desenharGraficoLdr() {
   }
 
   const usaMpu = ldrHistorico.some(d => d.temDadosMpu6050);
+  const usaHw201 = !usaMpu && ldrHistorico.some(d => d.sensorHw201);
   const valores = usaMpu
     ? ldrHistorico.map(d => Number(d.vibracaoRms ?? 0))
-    : ldrHistorico.map(d => Number(d.valorLdr ?? 0));
+    : (usaHw201
+      ? ldrHistorico.map(d => (d.pulso ? 1 : (d.objetoDetectado ? 0.5 : 0)))
+      : ldrHistorico.map(d => Number(d.valorLdr ?? 0)));
 
   const min = Math.min(...valores);
   const max = Math.max(...valores);
@@ -405,6 +422,17 @@ function desenharGraficoLdr() {
     setEl('ldrMin', `${min.toFixed(3)}g`);
     setEl('ldrMax', `${max.toFixed(3)}g`);
     setEl('ldrCur', `${cur.toFixed(3)}g`);
+  } else if (usaHw201) {
+    const totalPulsosJanela = ldrHistorico.filter(d => d.pulso).length;
+    const totalObstrucoes = ldrHistorico.filter(d => !d.pulso && d.objetoDetectado).length;
+    const ultimo = ldrHistorico[ldrHistorico.length - 1];
+    const estadoAtualIr = ultimo && ultimo.pulso ? 'Peça' : (ultimo && ultimo.objetoDetectado ? 'Obstruído' : 'Livre');
+    setEl('chartCardTitle', 'Detecções IR (HW-201) × Tempo');
+    setEl('lblMin', 'Detecções');
+    setEl('lblMax', 'Obstruções');
+    setEl('ldrMin', totalPulsosJanela);
+    setEl('ldrMax', totalObstrucoes);
+    setEl('ldrCur', estadoAtualIr);
   } else {
     setEl('chartCardTitle', 'Gráfico LDR × Tempo');
     setEl('lblMin', 'LDR Mín');
@@ -424,7 +452,7 @@ function desenharGraficoLdr() {
     ctx.stroke();
   });
 
-  const tetoPadrao = usaMpu ? 1.5 : 4095;
+  const tetoPadrao = usaMpu ? 1.5 : (usaHw201 ? 1.0 : 4095);
   if (valores.length === 1) {
     const y = h - (Math.min(tetoPadrao, Math.max(0, valores[0])) / tetoPadrao) * (h - 20) - 10;
     ctx.beginPath();
@@ -441,19 +469,27 @@ function desenharGraficoLdr() {
     return;
   }
 
-  const range = (max - min) > 0 ? (max - min) : tetoPadrao;
-  const escalaMin = (max - min) > 0 ? min : 0;
+  const range = usaHw201 ? 1.0 : ((max - min) > 0 ? (max - min) : tetoPadrao);
+  const escalaMin = usaHw201 ? 0 : ((max - min) > 0 ? min : 0);
 
-  // Curva
+  // Curva (em degrau para HW-201 IR, contínua para MPU-6050 / LDR)
   ctx.beginPath();
+  let prevY = null;
   valores.forEach((v, i) => {
     const x = (i / (valores.length - 1)) * w;
     const y = h - ((v - escalaMin) / range) * (h - 20) - 10;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
+    if (i === 0) {
+      ctx.moveTo(x, y);
+    } else if (usaHw201 && prevY !== null) {
+      ctx.lineTo(x, prevY);
+      ctx.lineTo(x, y);
+    } else {
+      ctx.lineTo(x, y);
+    }
+    prevY = y;
   });
 
-  ctx.strokeStyle = '#2563EB';
+  ctx.strokeStyle = usaHw201 ? '#059669' : '#2563EB';
   ctx.lineWidth = 2;
   ctx.stroke();
 
@@ -462,8 +498,8 @@ function desenharGraficoLdr() {
   ctx.lineTo(0, h);
   ctx.closePath();
   const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, 'rgba(37,99,235,0.2)');
-  grad.addColorStop(1, 'rgba(37,99,235,0.0)');
+  grad.addColorStop(0, usaHw201 ? 'rgba(5,150,105,0.22)' : 'rgba(37,99,235,0.2)');
+  grad.addColorStop(1, usaHw201 ? 'rgba(5,150,105,0.0)' : 'rgba(37,99,235,0.0)');
   ctx.fillStyle = grad;
   ctx.fill();
 }
