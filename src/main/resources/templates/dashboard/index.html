@@ -401,7 +401,7 @@
         <div class="card">
             <div class="card-head">
                 <div>
-                    <div class="card-title" id="beltCardTitle">Monitoramento Físico: HW-201 IR / MPU-6050 / Laser</div>
+                    <div class="card-title" id="beltCardTitle">Monitoramento Físico: Sensor IR HW-201</div>
                     <span class="card-sub" id="beltSubText"
                           th:text="${#lists.isEmpty(esteiras)} ? 'Nenhuma esteira cadastrada' : 'Status em tempo real'">Status em tempo real</span>
                 </div>
@@ -415,13 +415,13 @@
                     <div class="roller R"></div>
                     <div class="belt-track" id="mainBeltTrack"
                          th:classappend="${totalFuncionando == 0} ? ' halt' : ''"></div>
-                    <div class="sbeam" style="left:50%;" title="Ponto de Leitura do Sensor"></div>
+                    <div class="sbeam" style="left:50%;" title="Ponto de Leitura do Sensor HW-201"></div>
                 </div>
                 <div style="display:flex;justify-content:space-between;margin-top:8px;font-size:11px;font-family:var(--font-mono);color:#64748B;">
-                    <span id="beltHwPin">ESP32 / Arduino (HW-201 · MPU-6050 · LDR)</span>
+                    <span id="beltHwPin">ESP32 GPIO 18 (HW-201 IR)</span>
                     <span id="laserBeamStatus"
-                          th:text="${#lists.isEmpty(esteiras)} ? 'Sensor: Aguardando cadastro' : 'Sensor: Monitorando'">Sensor: Aguardando cadastro</span>
-                    <span id="beltModeText">Modo: Detecção de Movimento</span>
+                          th:text="${#lists.isEmpty(esteiras)} ? 'Sensor: Aguardando cadastro' : 'HW-201 IR: Monitorando'">Sensor: Aguardando cadastro</span>
+                    <span id="beltModeText">Modo: Detecção de Passagem IR</span>
                 </div>
             </div>
         </div>

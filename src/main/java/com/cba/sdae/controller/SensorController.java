@@ -51,7 +51,7 @@ public class SensorController {
     @GetMapping("/novo")
     public String formularioNovo(Model model) {
         Sensor novo = new Sensor();
-        novo.setTipo("MPU-6050 (Acelerômetro + Giroscópio)");
+        novo.setTipo("HW-201 (Infravermelho IR)");
         model.addAttribute("sensor",   novo);
         model.addAttribute("esteiras", esteiraService.listarTodas());
         return "cadastro/cadastrosensor";
@@ -92,7 +92,7 @@ public class SensorController {
                 alvo = new Sensor();
                 alvo.setModelo(sensor.getModelo());
                 alvo.setTipo(sensor.getTipo() != null && !sensor.getTipo().isBlank()
-                        ? sensor.getTipo() : "MPU-6050 (Acelerômetro + Giroscópio)");
+                        ? sensor.getTipo() : "HW-201 (Infravermelho IR)");
                 if (sensor.getDescricao() != null && !sensor.getDescricao().isBlank()) {
                     alvo.setDescricao(sensor.getDescricao().trim());
                 }

@@ -133,11 +133,7 @@
                                min="5" max="300" placeholder="15">
                     </div>
 
-                    <div class="form-group">
-                        <label class="form-label" for="ldrThreshold">Limiar LDR (se usar Laser + LDR)</label>
-                        <input type="number" class="form-input" id="ldrThreshold" th:field="*{ldrThreshold}"
-                               min="0" max="4095" placeholder="1800">
-                    </div>
+                    <input type="hidden" id="ldrThreshold" th:field="*{ldrThreshold}">
 
                     <div class="form-group full">
                         <label class="toggle-wrap">

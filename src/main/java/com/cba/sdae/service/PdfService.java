@@ -104,7 +104,7 @@ public class PdfService {
         cell.addElement(titulo);
 
         String dataAtual = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm"));
-        Paragraph sub = new Paragraph("Relatório Operacional de Telemetria (HW-201 IR, MPU-6050 & Laser + LDR) · Gerado em " + dataAtual, FONT_SUBTITULO);
+        Paragraph sub = new Paragraph("Relatório Operacional de Telemetria (Sensor IR HW-201) · Gerado em " + dataAtual, FONT_SUBTITULO);
         sub.setSpacingBefore(4);
         cell.addElement(sub);
 

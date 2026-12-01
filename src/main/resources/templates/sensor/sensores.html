@@ -208,7 +208,7 @@
     <div class="page-header">
         <div>
             <div class="page-title">Sensores de Monitoramento</div>
-            <div class="page-sub" th:text="${totalSensores} + ' dispositivo(s) monitorado(s) · ESP32 / Arduino (HW-201 IR, MPU-6050 &amp; Laser + LDR)'">0 dispositivo(s) monitorado(s) · ESP32 / Arduino</div>
+            <div class="page-sub" th:text="${totalSensores} + ' dispositivo(s) monitorado(s) · ESP32 · HW-201 (Infravermelho IR)'">0 dispositivo(s) monitorado(s) · ESP32 · HW-201</div>
         </div>
         <div style="display:flex;gap:8px;">
             <a sec:authorize="hasAnyRole('ENGENHEIRO','ADMINISTRADOR')" href="/sensores/novo" class="btn btn-blue">+ Novo Sensor</a>
@@ -386,8 +386,7 @@
                 <div class="spec-row"><span class="spec-key">Endpoint</span><span class="spec-val">/api/sensores/{id}/leitura</span></div>
                 <div class="spec-row"><span class="spec-key">Autenticação</span><span class="spec-val good">Cabeçalho X-API-Key</span></div>
                 <div class="spec-row"><span class="spec-key">Payload HW-201 IR</span><span class="spec-val">{ "objetoDetectado": true, "pulsoDetectado": true, "pulsosNaJanela": 1 }</span></div>
-                <div class="spec-row"><span class="spec-key">Payload MPU-6050</span><span class="spec-val">{ "vibracaoRmsG": 0.14, "gyroPicoDps": 12.5, "ax": 0.01, "ay": -0.02, "az": 1.00, "pulsoDetectado": true }</span></div>
-                <div class="spec-row"><span class="spec-key">Payload Laser + LDR</span><span class="spec-val">{ "valorLdr": 1840, "laserDetectado": true, "pulsoDetectado": true }</span></div>
+                <div class="spec-row"><span class="spec-key">Ligação ESP32</span><span class="spec-val">VCC → 3V3 · GND → GND · OUT → GPIO 18</span></div>
             </div>
             <div class="spec-col">
                 <div class="spec-col-title">Onde Encontrar a Chave e Modos</div>
