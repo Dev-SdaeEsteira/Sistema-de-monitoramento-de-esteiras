@@ -82,6 +82,9 @@ public class SensorController {
                 if (sensor.getTipo() != null && !sensor.getTipo().isBlank()) {
                     alvo.setTipo(sensor.getTipo());
                 }
+                if (sensor.getDescricao() != null) {
+                    alvo.setDescricao(sensor.getDescricao().trim());
+                }
                 if (sensor.getLeituraAtual() != null) {
                     alvo.setLeituraAtual(sensor.getLeituraAtual());
                 }
@@ -90,6 +93,9 @@ public class SensorController {
                 alvo.setModelo(sensor.getModelo());
                 alvo.setTipo(sensor.getTipo() != null && !sensor.getTipo().isBlank()
                         ? sensor.getTipo() : "MPU-6050 (Acelerômetro + Giroscópio)");
+                if (sensor.getDescricao() != null && !sensor.getDescricao().isBlank()) {
+                    alvo.setDescricao(sensor.getDescricao().trim());
+                }
                 alvo.setLeituraAtual(sensor.getLeituraAtual() != null ? sensor.getLeituraAtual() : 0.0);
             }
 
@@ -130,7 +136,7 @@ public class SensorController {
         
         Sensor s = sensor.get();
         model.addAttribute("sensor", s);
-        var historico = sensorService.listarHistorico(id, 30);
+        var historico = new java.util.ArrayList<>(sensorService.listarHistorico(id, 30));
         java.util.Collections.reverse(historico);
         model.addAttribute("historico", historico);
         return "sensor/detalhe-sensor";

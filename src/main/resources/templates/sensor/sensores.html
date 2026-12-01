@@ -285,18 +285,18 @@
                      class="laser-dot-h"
                      th:style="'left:' + ${s.leituraAtual} + '%'"></div>
                 <div class="sc-dist-badge"
-                     th:text="${s.leituraAtual} + '%'"
+                     th:text="${s.leituraAtual != null ? #numbers.formatDecimal(s.leituraAtual, 1, 1) + '%' : '0.0%'}"
                      th:style="${s.nivelRisco.name() == 'CRITICO'} ? 'color:var(--ruby)' : (${s.nivelRisco.name() == 'ATENCAO'} ? 'color:var(--amber)' : '')">
-                    0%
+                    0.0%
                 </div>
             </div>
 
             <div class="sc-metrics">
                 <div class="sc-m">
           <span class="sc-mv"
-                th:text="${s.leituraAtual} + '%'"
+                th:text="${s.leituraAtual != null ? #numbers.formatDecimal(s.leituraAtual, 1, 1) + '%' : '0.0%'}"
                 th:style="${s.nivelRisco.name() == 'CRITICO'} ? 'color:var(--ruby)' : (${s.nivelRisco.name() == 'ATENCAO'} ? 'color:var(--amber)' : '')">
-            0%
+            0.0%
           </span>
                     <span class="sc-ml" th:text="${s.mpu6050} ? 'Índice Risco' : 'Leitura'">Leitura</span>
                 </div>
