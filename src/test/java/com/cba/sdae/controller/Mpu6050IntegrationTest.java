@@ -227,7 +227,7 @@ class Mpu6050IntegrationTest extends BaseIntegrationTest {
 
         mockMvc.perform(get("/sensores/novo"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("MPU-6050 (Acelerômetro + Giroscópio)")));
+                .andExpect(content().string(containsString("HW-201 (Infravermelho IR)")));
 
         mockMvc.perform(get("/esteiras/detalhe/" + esteira.getId()))
                 .andExpect(status().isOk())

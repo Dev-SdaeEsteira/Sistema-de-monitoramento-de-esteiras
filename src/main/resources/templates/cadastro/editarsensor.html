@@ -106,8 +106,6 @@
                         <label class="form-label" for="tipo">Tipo de Sensor <span>*</span></label>
                         <select class="form-select" id="tipo" th:field="*{tipo}" required>
                             <option value="HW-201 (Infravermelho IR)">HW-201 (Infravermelho IR — Obstáculo/Peças)</option>
-                            <option value="MPU-6050 (Acelerômetro + Giroscópio)">MPU-6050 (Acelerômetro + Giroscópio)</option>
-                            <option value="Laser + LDR">Laser + LDR (Óptico)</option>
                         </select>
                     </div>
 
@@ -125,7 +123,7 @@
                     <div class="form-group full">
                         <label class="form-label" for="descricao">Descrição / Local de Montagem</label>
                         <input type="text" class="form-input" id="descricao" th:field="*{descricao}" maxlength="255"
-                               placeholder="Ex.: Fixado na carcaça do motor principal (I2C GPIO 21/22)">
+                               placeholder="Ex.: Lateral da esteira principal (ESP32 GPIO 18 — detecção de peças)">
                     </div>
                 </div>
             </div>
