@@ -265,6 +265,11 @@ public class SensorService {
         sensor.setLeituraAtual(pct);
         sensor.setNivelRisco(nivelRisco);
 
+        // Se chegar telemetria nativa do MPU-6050 em sensor ainda com tipo padrão "Laser + LDR", alinha automaticamente
+        if (temMpu && (sensor.getTipo() == null || "Laser + LDR".equalsIgnoreCase(sensor.getTipo().trim()))) {
+            sensor.setTipo("MPU-6050 (Acelerômetro + Giroscópio)");
+        }
+
         if (temMpu) {
             if (mpu.ax() != null)            sensor.setAceleracaoX(mpu.ax());
             if (mpu.ay() != null)            sensor.setAceleracaoY(mpu.ay());
@@ -286,9 +291,10 @@ public class SensorService {
         // 3. Atualiza dados da esteira e avalia transições de estado
         esteira.setUltimoContato(agora);
         EstadoEsteira estadoAnterior = esteira.getEstado();
+        boolean esteiraAtiva = Boolean.TRUE.equals(esteira.getAtiva());
 
-        // Se esteira estiver em manutenção, preserva o estado MAINTENANCE
-        if (estadoAnterior != EstadoEsteira.MAINTENANCE) {
+        // Se esteira estiver em manutenção ou desativada, preserva o estado atual sem promover para RUNNING
+        if (estadoAnterior != EstadoEsteira.MAINTENANCE && esteiraAtiva) {
             if (estadoAnterior == EstadoEsteira.OFFLINE) {
                 // Comunicação restabelecida (ONLINE)
                 eventoService.registrarTransicao(esteira, TipoEventoEsteira.ONLINE, EstadoEsteira.OFFLINE,
@@ -332,6 +338,12 @@ public class SensorService {
                 if (!sensorOkMpu && (laserAnterior || !teveContatoAntes)) {
                     eventoService.registrarTransicao(esteira, TipoEventoEsteira.MPU_FAULT, estadoAnterior,
                             esteira.getEstado(), "Falha de comunicação I2C no sensor MPU-6050 " + sensor.getModelo());
+                } else if (sensorOkMpu && !laserAnterior && teveContatoAntes) {
+                    eventoService.registrarTransicao(esteira, TipoEventoEsteira.ONLINE, estadoAnterior,
+                            esteira.getEstado(), "Comunicação I2C restabelecida no sensor MPU-6050 " + sensor.getModelo());
+                    alertaRepository.save(new Alerta(
+                            "Comunicação I2C restabelecida no sensor MPU-6050 " + sensor.getModelo() + " da esteira '" + esteira.getNome() + "'.",
+                            agora, NivelRisco.NORMAL, esteira));
                 } else if (sensorOkMpu && nivelRisco != NivelRisco.NORMAL && nivelRiscoAnterior == NivelRisco.NORMAL) {
                     double vib = sensor.getVibracaoRms() != null ? sensor.getVibracaoRms() : 0.0;
                     double giro = sensor.getVelocidadeAngular() != null ? sensor.getVelocidadeAngular() : 0.0;
@@ -364,7 +376,7 @@ public class SensorService {
         esteiraRepository.save(esteira);
 
         // 5. Dispara alerta inteligente quando a telemetria entra em ATENCAO ou CRITICO
-        if (estadoAnterior != EstadoEsteira.MAINTENANCE) {
+        if (estadoAnterior != EstadoEsteira.MAINTENANCE && esteiraAtiva) {
             if (nivelRisco != NivelRisco.NORMAL) {
                 if (modoMpu) {
                     verificarEDispararAlertaMpu(sensor, nivelRisco, pct, !sensorOkMpu);

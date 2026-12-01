@@ -16,8 +16,10 @@ function dispensarRibbon() {
 
 async function carregarDashboard() {
   try {
-    const res = await fetch('/api/dashboard', { credentials: 'same-origin' });
+    const res = await fetch('/api/dashboard', { credentials: 'same-origin', cache: 'no-store' });
     if (!res.ok) return;
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return;
     const data = await res.json();
 
     // 1. Atualizar KPIs (Req. 16)
@@ -163,13 +165,20 @@ function atualizarTabelaEsteiras(esteiras) {
       ? `${e.sensorVibracaoRms != null ? Number(e.sensorVibracaoRms).toFixed(3) : '0.000'}g / ${e.sensorVelocidadeAngular != null ? Number(e.sensorVelocidadeAngular).toFixed(1) : '0.0'}°/s`
       : (e.sensorValorLdr ?? '—');
 
-    const sinalTxt = isMpu
-      ? (e.sensorLaser
-          ? '<span style="color:#059669;font-weight:600;">MPU OK</span>'
-          : '<span style="color:#DC2626;font-weight:600;">Falha I2C</span>')
-      : (e.sensorLaser
-          ? '<span style="color:#059669;font-weight:600;">Detectado</span>'
-          : '<span style="color:#DC2626;font-weight:600;">Interrompido</span>');
+    let sinalTxt;
+    if (!e.sensorId) {
+      sinalTxt = '<span style="color:#64748B;">Sem sensor</span>';
+    } else if (e.sensorNuncaConectou) {
+      sinalTxt = '<span style="color:#64748B;font-weight:600;">Aguardando</span>';
+    } else if (isMpu) {
+      sinalTxt = e.sensorLaser
+        ? '<span style="color:#059669;font-weight:600;">MPU OK</span>'
+        : '<span style="color:#DC2626;font-weight:600;">Falha I2C</span>';
+    } else {
+      sinalTxt = e.sensorLaser
+        ? '<span style="color:#059669;font-weight:600;">Detectado</span>'
+        : '<span style="color:#DC2626;font-weight:600;">Interrompido</span>';
+    }
 
     html += `
       <tr>
@@ -341,12 +350,14 @@ function setGauge(v) {
 // ── GRÁFICO HISTÓRICO LDR × TEMPO (Req. 21) ───────────────────────
 async function carregarGraficoLdr() {
   try {
-    const res = await fetch(`/api/dashboard/grafico-ldr?periodo=${periodoAtual}`, { credentials: 'same-origin' });
+    const res = await fetch(`/api/dashboard/grafico-telemetria?periodo=${periodoAtual}`, { credentials: 'same-origin', cache: 'no-store' });
     if (!res.ok) return;
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return;
     ldrHistorico = await res.json();
     desenharGraficoLdr();
   } catch (err) {
-    console.warn('Erro ao buscar dados do gráfico LDR:', err);
+    console.warn('Erro ao buscar dados do gráfico de telemetria:', err);
   }
 }
 

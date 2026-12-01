@@ -350,7 +350,7 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="bp-val" th:text="${s.leituraAtual} + '%'"
+                        <div class="bp-val" th:text="${s.leituraAtual != null ? #numbers.formatDecimal(s.leituraAtual, 1, 1) + '%' : '0.0%'}"
                              th:style="${s.nivelRisco.name() == 'CRITICO'} ? 'color:var(--ruby)' : (${s.nivelRisco.name() == 'ATENCAO'} ? 'color:var(--amber)' : '')">—</div>
                         <div class="bp-chip">
                             <span th:if="${s.nivelRisco.name() == 'NORMAL'}"  class="sbadge sb-ok" style="font-size:11px;">Normal</span>

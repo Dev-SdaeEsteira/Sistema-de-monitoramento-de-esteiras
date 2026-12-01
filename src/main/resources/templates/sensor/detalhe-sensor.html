@@ -49,7 +49,11 @@
             <div class="page-title" th:text="${sensor.modelo}">Sensor 01</div>
             <div class="page-sub" th:text="${sensor.esteira != null} ? ${sensor.esteira.nome} : 'Sem esteira'">Esteira 01</div>
         </div>
-        <a href="/sensores" class="btn btn-ghost">← Voltar</a>
+        <div style="display:flex;gap:8px;">
+            <a sec:authorize="hasAnyRole('ENGENHEIRO','ADMINISTRADOR')"
+               th:href="@{/sensores/editar/{id}(id=${sensor.id})}" class="btn btn-ghost">✏ Editar / API Key</a>
+            <a href="/sensores" class="btn btn-ghost">← Voltar</a>
+        </div>
     </div>
 
     <div class="grid-3">
@@ -84,7 +88,7 @@
             <div class="card-body">
                 <div class="status-box">
                     <strong>Índice de Risco Atual</strong>
-                    <div class="status-value" th:text="${sensor.leituraAtual != null} ? ${#numbers.formatDecimal(sensor.leituraAtual, 0, 1)} + '%' : '0.0%'">0.0%</div>
+                    <div class="status-value" th:text="${sensor.leituraAtual != null} ? ${#numbers.formatDecimal(sensor.leituraAtual, 1, 1)} + '%' : '0.0%'">0.0%</div>
                 </div>
                 <th:block th:if="${sensor.mpu6050}">
                     <div class="stat-item">
@@ -98,8 +102,8 @@
                     <div class="stat-item">
                         <div class="stat-label">Comunicação I2C</div>
                         <div class="stat-value"
-                             th:style="${sensor.laserDetectado != null and sensor.laserDetectado} ? 'color:#059669;' : 'color:#DC2626;'"
-                             th:text="${sensor.laserDetectado != null and sensor.laserDetectado} ? 'MPU-6050 OK' : 'Falha / Aguardando'">MPU-6050 OK</div>
+                             th:style="${sensor.ultimoContato == null and sensor.ultimaLeitura == null} ? 'color:#64748B;' : (${sensor.laserDetectado != null and sensor.laserDetectado} ? 'color:#059669;' : 'color:#DC2626;')"
+                             th:text="${sensor.ultimoContato == null and sensor.ultimaLeitura == null} ? 'Aguardando sinal' : (${sensor.laserDetectado != null and sensor.laserDetectado} ? 'MPU-6050 OK' : 'Falha I2C')">MPU-6050 OK</div>
                     </div>
                 </th:block>
                 <th:block th:unless="${sensor.mpu6050}">
@@ -109,7 +113,8 @@
                     </div>
                     <div class="stat-item">
                         <div class="stat-label">Feixe Laser</div>
-                        <div class="stat-value" th:text="${sensor.laserDetectado != null and sensor.laserDetectado} ? 'Detectado' : 'Interrompido'">Detectado</div>
+                        <div class="stat-value"
+                             th:text="${sensor.ultimoContato == null and sensor.ultimaLeitura == null} ? 'Aguardando sinal' : (${sensor.laserDetectado != null and sensor.laserDetectado} ? 'Detectado' : 'Interrompido')">Detectado</div>
                     </div>
                 </th:block>
             </div>

@@ -172,41 +172,51 @@ const Auth = {
   sair() { Sessao.sair(); }
 };
 
-// ─── Esteiras (modelo: nome, localizacao, ativa) ──────────────────────────
+// ─── Esteiras (modelo: nome, localizacao, ativa, timeouts, ldrThreshold) ──
 const Esteiras = {
-  listar:    ()           => apiFetch('/esteiras'),
-  buscar:    (id)         => apiFetch(`/esteiras/${id}`),
-  criar:    (d)           => apiFetch('/esteiras', { method: 'POST', body: JSON.stringify(d) }),
-  atualizar:(id, d)       => apiFetch(`/esteiras/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
+  listar:    ()                    => apiFetch('/esteiras'),
+  buscar:    (id)                  => apiFetch(`/esteiras/${id}`),
+  criar:     (d)                   => apiFetch('/esteiras', { method: 'POST', body: JSON.stringify(d) }),
+  atualizar: (id, d)               => apiFetch(`/esteiras/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
   /** status: 'ATIVA' | 'INATIVA' (PATCH /status) */
-  status:   (id, status) => apiFetch(`/esteiras/${id}/status`, {
+  status:    (id, status)          => apiFetch(`/esteiras/${id}/status`, {
     method: 'PATCH',
     body: JSON.stringify({ status })
   }),
-  deletar:  (id)         => apiFetch(`/esteiras/${id}`, { method: 'DELETE' }),
-  ativar:   (id)         => Esteiras.status(id, 'ATIVA'),
-  desativar:(id)         => Esteiras.status(id, 'INATIVA'),
+  manutencao:(id, entrar = true, motivo = '') => apiFetch(`/esteiras/${id}/manutencao`, {
+    method: 'POST',
+    body: JSON.stringify({ entrar, motivo })
+  }),
+  deletar:   (id)                  => apiFetch(`/esteiras/${id}`, { method: 'DELETE' }),
+  ativar:    (id)                  => Esteiras.status(id, 'ATIVA'),
+  desativar: (id)                  => Esteiras.status(id, 'INATIVA'),
 };
 
-// ─── Sensores (modelo: modelo, leituraAtual, nivelRisco, esteiraId) ───────
+// ─── Sensores (MPU-6050 & Laser + LDR) ────────────────────────────────────
 const Sensores = {
-  listar:        ()              => apiFetch('/sensores'),
-  buscar:        (id)            => apiFetch(`/sensores/${id}`),
-  porEsteira:    (eId)           => apiFetch(`/sensores/esteira/${eId}`),
-  criar:         (d, eId)        => apiFetch(`/sensores?esteiraId=${eId}`, {
+  listar:           ()              => apiFetch('/sensores'),
+  buscar:           (id)            => apiFetch(`/sensores/${id}`),
+  porEsteira:       (eId)           => apiFetch(`/sensores/esteira/${eId}`),
+  criar:            (d, eId)        => apiFetch(`/sensores?esteiraId=${eId}`, {
     method: 'POST',
     body: JSON.stringify(d)
   }),
-  atualizar:     (id, d, eId)    => apiFetch(`/sensores/${id}?esteiraId=${eId}`, {
+  atualizar:        (id, d, eId)    => apiFetch(`/sensores/${id}?esteiraId=${eId}`, {
     method: 'PUT',
     body: JSON.stringify(d)
   }),
-  deletar:       (id)            => apiFetch(`/sensores/${id}`, { method: 'DELETE' }),
-  enviarLeitura: (id, payload)   => apiFetch(`/sensores/${id}/leitura`, {
+  deletar:          (id)            => apiFetch(`/sensores/${id}`, { method: 'DELETE' }),
+  rotacionarApiKey: (id)            => apiFetch(`/sensores/${id}/rotacionar-api-key`, { method: 'POST' }),
+  enviarLeitura:    (id, payload, apiKey) => apiFetch(`/sensores/${id}/leitura`, {
     method: 'POST',
+    headers: apiKey ? { 'X-API-Key': apiKey } : {},
     body: JSON.stringify(payload)
   }),
-  historico:     (id, qtd = 30)  => apiFetch(`/sensores/${id}/historico?qtd=${qtd}`),
+  historico:        (id, qtd = 30)  => apiFetch(`/sensores/${id}/historico?qtd=${qtd}`),
+  leituras:         (params = {})   => {
+    const qs = new URLSearchParams(params).toString();
+    return apiFetch('/sensores/leituras' + (qs ? `?${qs}` : ''));
+  },
 };
 
 // ─── Funcionários ─────────────────────────────────────────────────────────
@@ -219,24 +229,25 @@ const Funcionarios = {
 };
 
 // ─── Dashboard ────────────────────────────────────────────────────────────
-const Dashboard = { stats: () => apiFetch('/dashboard') };
+const Dashboard = {
+  stats:   ()            => apiFetch('/dashboard'),
+  grafico: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return apiFetch('/dashboard/grafico-telemetria' + (qs ? `?${qs}` : ''));
+  },
+};
 
 // ─── Controles de esteira (mapeados para PATCH /esteiras/{id}/status) ─────
 const Sistema = {
   paradaEmergencia: (eId) => Esteiras.desativar(eId),
   reset:            (eId) => Esteiras.ativar(eId),
-  pistao:           async () => null,
+  manutencao:       (eId, entrar, motivo) => Esteiras.manutencao(eId, entrar, motivo),
 };
 
-// ─── Eventos (ainda sem REST no servidor) ─────────────────────────────────
+// ─── Eventos operacionais das esteiras (/api/eventos) ─────────────────────
 const Eventos = {
-  async listar() {
-    console.warn('[SDAE] GET /api/eventos não implementado no servidor.');
-    return [];
-  },
-  baixarCsv() {
-    showToast('Indisponível', 'Exportação CSV de eventos ainda não existe no back-end.', true);
-  }
+  listar:     (qtd = 30)       => apiFetch(`/eventos?qtd=${qtd}`),
+  porEsteira: (eId, qtd = 30)  => apiFetch(`/eventos/esteira/${eId}?qtd=${qtd}`),
 };
 
 // ─── Utilitários de domínio ───────────────────────────────────────────────

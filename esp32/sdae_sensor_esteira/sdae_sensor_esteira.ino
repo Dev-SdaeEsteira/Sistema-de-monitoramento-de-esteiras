@@ -32,18 +32,28 @@
      3) Defina LDR_THRESHOLD no valor intermediário (ex: (2800 + 800) / 2 = 1800).
    ========================================================================= */
 
-#include <WiFi.h>
-#include <HTTPClient.h>
+// ── 0. MODO DE COMUNICAÇÃO ──────────────────────────────────────────────
+// 1 = Envio direto via Wi-Fi (ESP32) + saída Serial USB (SDAE_JSON)
+// 0 = Somente Serial USB (use com esp32/ponte_usb/sdae_usb_bridge.py)
+#define MODO_ENVIO_WIFI 1
 
 // 0 = Servidor local na rede Wi-Fi via HTTP (ex.: 192.168.0.100:8080)
 // 1 = Servidor na nuvem via HTTPS criptografado (ex.: seu-app.onrender.com na porta 443)
 #define USAR_HTTPS 0
 
-#if USAR_HTTPS
-  #include <WiFiClientSecure.h>
+#if MODO_ENVIO_WIFI && defined(ESP32)
+  #include <WiFi.h>
+  #include <HTTPClient.h>
+  #if USAR_HTTPS
+    #include <WiFiClientSecure.h>
+  #endif
+  #define USAR_WIFI_ATIVO 1
+#else
+  #define USAR_WIFI_ATIVO 0
 #endif
 
-// ── 1. CONFIGURAÇÃO DA REDE WI-FI ───────────────────────────────────────
+// ── 1. CONFIGURAÇÃO DA REDE WI-FI (usada apenas com USAR_WIFI_ATIVO = 1) ─
+#if USAR_WIFI_ATIVO
 const char* WIFI_SSID     = "NOME_DA_SUA_REDE";
 const char* WIFI_PASSWORD = "SENHA_DA_SUA_REDE";
 
@@ -58,6 +68,7 @@ const int   SERVER_PORT = 8080;
 // API_KEY: Copiada da tela de edição do sensor no sistema web
 const long  SENSOR_ID = 1;
 const char* API_KEY   = "COLE_AQUI_A_CHAVE_DO_SENSOR";
+#endif
 
 // ── 4. PINO E LIMIARES DO SENSOR ────────────────────────────────────────
 const int PINO_LDR = 34;
@@ -91,6 +102,7 @@ unsigned long pulsosAcumulados = 0;
 unsigned int pulsosNaJanela = 0;
 
 // ── FUNÇÃO DE CONEXÃO WI-FI COM RECONEXÃO AUTOMÁTICA ───────────────────
+#if USAR_WIFI_ATIVO
 void conectarWifi() {
     if (WiFi.status() == WL_CONNECTED) return;
 
@@ -113,9 +125,10 @@ void conectarWifi() {
         Serial.print("[WiFi] Conectado com sucesso! IP do ESP32: ");
         Serial.println(WiFi.localIP());
     } else {
-        Serial.println("[WiFi] Falha ao conectar. Operando offline temporariamente...");
+        Serial.println("[WiFi] Falha ao conectar. Continuando em modo USB Serial...");
     }
 }
+#endif
 
 // ── AMOSTRAGEM DO LDR E DETECÇÃO DE PULSOS ─────────────────────────────
 void amostrarLdrEPulsos() {
@@ -182,39 +195,6 @@ void enviarTelemetria() {
     Serial.print(" | Status Estimado: ");
     Serial.println(esteiraParada ? "ESTEIRA PARADA" : "ESTEIRA FUNCIONANDO");
 
-    // Verifica conexão antes do envio
-    if (WiFi.status() != WL_CONNECTED) {
-        conectarWifi();
-        if (WiFi.status() != WL_CONNECTED) {
-            Serial.println("[HTTP] Não enviado: sem conexão Wi-Fi.");
-            // Reseta janela mesmo sem envio
-            pulsoDetectadoNestaJanela = false;
-            laserDetectadoNestaJanela = estadoLaserAnterior;
-            pulsosNaJanela = 0;
-            ldrMinimoJanela = ultimaLeituraLdr;
-            ldrMaximoJanela = ultimaLeituraLdr;
-            return;
-        }
-    }
-
-    HTTPClient http;
-#if USAR_HTTPS
-    WiFiClientSecure clienteTls;
-    clienteTls.setInsecure(); // Aceita certificado TLS da nuvem sem pinning manual
-    String url = String("https://") + SERVER_HOST
-                 + (SERVER_PORT != 443 ? (String(":") + SERVER_PORT) : String(""))
-                 + "/api/sensores/" + String(SENSOR_ID) + "/leitura";
-    http.begin(clienteTls, url);
-    http.setTimeout(5000);
-#else
-    String url = String("http://") + SERVER_HOST + ":" + SERVER_PORT
-                 + "/api/sensores/" + String(SENSOR_ID) + "/leitura";
-    http.begin(url);
-    http.setTimeout(2000);
-#endif
-    http.addHeader("Content-Type", "application/json");
-    http.addHeader("X-API-Key", API_KEY);
-
     // Payload JSON completo conforme especificação da API SDAE
     String corpo = "{";
     corpo += "\"valorLdr\":" + String(ultimaLeituraLdr) + ",";
@@ -222,20 +202,53 @@ void enviarTelemetria() {
     corpo += "\"pulsoDetectado\":" + String(pulsoDetectadoNestaJanela ? "true" : "false");
     corpo += "}";
 
-    int codigoResposta = http.POST(corpo);
+    // Emite também na Serial USB para compatibilidade com a ponte sdae_usb_bridge.py
+    Serial.print("SDAE_JSON:");
+    Serial.println(corpo);
 
-    if (codigoResposta > 0) {
-        Serial.print("[HTTP] Enviado! Código HTTP: ");
-        Serial.print(codigoResposta);
-        String resposta = http.getString();
-        Serial.print(" -> Resposta: ");
-        Serial.println(resposta);
-    } else {
-        Serial.print("[HTTP] Falha na comunicação: ");
-        Serial.println(http.errorToString(codigoResposta).c_str());
+#if USAR_WIFI_ATIVO
+    // Verifica conexão antes do envio via Wi-Fi
+    if (WiFi.status() != WL_CONNECTED) {
+        conectarWifi();
     }
 
-    http.end();
+    if (WiFi.status() == WL_CONNECTED) {
+        HTTPClient http;
+#if USAR_HTTPS
+        WiFiClientSecure clienteTls;
+        clienteTls.setInsecure(); // Aceita certificado TLS da nuvem sem pinning manual
+        String url = String("https://") + SERVER_HOST
+                     + (SERVER_PORT != 443 ? (String(":") + SERVER_PORT) : String(""))
+                     + "/api/sensores/" + String(SENSOR_ID) + "/leitura";
+        http.begin(clienteTls, url);
+        http.setTimeout(5000);
+#else
+        String url = String("http://") + SERVER_HOST + ":" + SERVER_PORT
+                     + "/api/sensores/" + String(SENSOR_ID) + "/leitura";
+        http.begin(url);
+        http.setTimeout(2500);
+#endif
+        http.addHeader("Content-Type", "application/json");
+        http.addHeader("X-API-Key", API_KEY);
+
+        int codigoResposta = http.POST(corpo);
+
+        if (codigoResposta > 0) {
+            Serial.print("[HTTP] Enviado! Código HTTP: ");
+            Serial.print(codigoResposta);
+            String resposta = http.getString();
+            Serial.print(" -> Resposta: ");
+            Serial.println(resposta);
+        } else {
+            Serial.print("[HTTP] Falha na comunicação: ");
+            Serial.println(http.errorToString(codigoResposta).c_str());
+        }
+
+        http.end();
+    } else {
+        Serial.println("[HTTP] Sem Wi-Fi — leitura emitida via USB Serial (SDAE_JSON).");
+    }
+#endif
 
     // Reseta acumuladores da janela de amostragem
     pulsoDetectadoNestaJanela = false;
@@ -256,8 +269,15 @@ void setup() {
     Serial.println("==============================================");
     Serial.print("Pino LDR: GPIO "); Serial.println(PINO_LDR);
     Serial.print("Limiar LDR (Threshold): "); Serial.println(LDR_THRESHOLD);
+#if USAR_WIFI_ATIVO
+    Serial.println("Modo de envio: Wi-Fi (HTTP/HTTPS POST) + USB Serial");
     Serial.print("Sensor ID: "); Serial.println(SENSOR_ID);
-    Serial.print("Servidor: http://"); Serial.print(SERVER_HOST); Serial.print(":"); Serial.println(SERVER_PORT);
+    Serial.print("Servidor: ");
+    Serial.print(USAR_HTTPS ? "https://" : "http://");
+    Serial.print(SERVER_HOST); Serial.print(":"); Serial.println(SERVER_PORT);
+#else
+    Serial.println("Modo de envio: Somente USB Serial (use sdae_usb_bridge.py)");
+#endif
     Serial.println("==============================================\n");
 
     analogReadResolution(12); // Resolução de 12 bits (0 a 4095)
@@ -272,7 +292,9 @@ void setup() {
     laserDetectadoNestaJanela = estadoLaserAnterior;
     tempoUltimaTransicao = millis();
 
+#if USAR_WIFI_ATIVO
     conectarWifi();
+#endif
 }
 
 // ── LOOP PRINCIPAL NÃO-BLOQUEANTE ──────────────────────────────────────
