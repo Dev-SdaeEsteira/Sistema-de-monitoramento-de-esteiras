@@ -11,6 +11,7 @@ public enum TipoEventoEsteira {
     MAINTENANCE_END("Fim de Manutenção"),
     MPU_FAULT("Falha de Comunicação MPU-6050 (I2C)"),
     HIGH_VIBRATION("Vibração Elevada (MPU-6050)"),
+    IR_OBSTRUCTION("Obstrução Contínua no Sensor IR (HW-201)"),
     ERROR("Falha / Erro");
 
     private final String descricao;

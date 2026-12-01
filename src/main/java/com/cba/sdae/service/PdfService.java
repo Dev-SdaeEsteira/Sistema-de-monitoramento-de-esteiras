@@ -104,7 +104,7 @@ public class PdfService {
         cell.addElement(titulo);
 
         String dataAtual = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm"));
-        Paragraph sub = new Paragraph("Relatório Operacional de Telemetria (MPU-6050 & Laser + LDR) · Gerado em " + dataAtual, FONT_SUBTITULO);
+        Paragraph sub = new Paragraph("Relatório Operacional de Telemetria (HW-201 IR, MPU-6050 & Laser + LDR) · Gerado em " + dataAtual, FONT_SUBTITULO);
         sub.setSpacingBefore(4);
         cell.addElement(sub);
 
@@ -185,8 +185,9 @@ public class PdfService {
             boolean linha = false;
             for (Sensor s : sensores) {
                 Color bg = linha ? CINZA_CLARO : BRANCO;
+                String tipoCurto = s.isMpu6050() ? "MPU-6050" : (s.isHw201() ? "HW-201 IR" : "Laser + LDR");
                 String modeloTipo = (s.getModelo() != null ? s.getModelo() : "—")
-                        + "\n(" + (s.isMpu6050() ? "MPU-6050" : "Laser + LDR") + ")";
+                        + "\n(" + tipoCurto + ")";
                 String esteiraNome = s.getEsteira() != null && s.getEsteira().getNome() != null
                         ? s.getEsteira().getNome() : "—";
                 String telemetria;
@@ -195,6 +196,12 @@ public class PdfService {
                     double vib = s.getVibracaoRms() != null ? s.getVibracaoRms() : 0.0;
                     double giro = s.getVelocidadeAngular() != null ? s.getVelocidadeAngular() : 0.0;
                     telemetria = String.format("Vib: %.3fg | Giro: %.1f°/s\nÍndice: %.1f%%", vib, giro, leituraPct);
+                } else if (s.isHw201()) {
+                    String estadoIr = (s.getUltimoContato() == null && s.getUltimaLeitura() == null)
+                            ? "Aguardando"
+                            : (Boolean.TRUE.equals(s.getLaserDetectado()) ? "Livre" : "Peça Detectada");
+                    telemetria = String.format("IR: %s | Peças: %d\nÍndice: %.1f%%",
+                            estadoIr, s.getQuantidadePulsos(), leituraPct);
                 } else {
                     int ldr = s.getUltimoValorLdr() != null ? s.getUltimoValorLdr() : 0;
                     String feixe = Boolean.TRUE.equals(s.getLaserDetectado()) ? "OK" : "Interrompido";
