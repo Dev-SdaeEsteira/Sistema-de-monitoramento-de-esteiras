@@ -164,12 +164,18 @@ void enviarTelemetria() {
     Serial.print(" | Total pecas: ");
     Serial.println(totalPulsos);
 
-    // Monta payload compatível com o backend SDAE
+    // Monta payload nativo HW-201 + compatível com o backend SDAE
     // pulsoDetectado: se houve peças passando nesta janela
-    // laserDetectado: true se sensor está ativo e operante
+    // pulsosNaJanela: quantidade exata de peças detectadas nesta janela
+    // objetoDetectado: true se há peça/obstáculo na frente do sensor IR neste instante
+    // laserDetectado: true se o caminho está livre (compatibilidade com sensores ópticos)
     String payload = "{";
     payload += "\"pulsoDetectado\":";
     payload += (pulsoDetectadoNestaJanela ? "true," : "false,");
+    payload += "\"pulsosNaJanela\":";
+    payload += String(pulsosNaJanela) + ",";
+    payload += "\"objetoDetectado\":";
+    payload += (objetoPresenteAgora ? "true," : "false,");
     payload += "\"laserDetectado\":";
     payload += (objetoPresenteAgora ? "false," : "true,");
     payload += "\"valorLdr\":";

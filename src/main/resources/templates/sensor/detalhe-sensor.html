@@ -106,7 +106,19 @@
                              th:text="${sensor.ultimoContato == null and sensor.ultimaLeitura == null} ? 'Aguardando sinal' : (${sensor.laserDetectado != null and sensor.laserDetectado} ? 'MPU-6050 OK' : 'Falha I2C')">MPU-6050 OK</div>
                     </div>
                 </th:block>
-                <th:block th:unless="${sensor.mpu6050}">
+                <th:block th:if="${sensor.hw201}">
+                    <div class="stat-item">
+                        <div class="stat-label">Estado IR (HW-201)</div>
+                        <div class="stat-value"
+                             th:style="${sensor.ultimoContato == null and sensor.ultimaLeitura == null} ? 'color:#64748B;' : (${sensor.laserDetectado != null and !sensor.laserDetectado} ? 'color:#2563EB;' : 'color:#059669;')"
+                             th:text="${sensor.ultimoContato == null and sensor.ultimaLeitura == null} ? 'Aguardando sinal' : (${sensor.laserDetectado != null and !sensor.laserDetectado} ? 'Peça Detectada' : 'Caminho Livre')">Caminho Livre</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-label">Peças / Pulsos</div>
+                        <div class="stat-value" th:text="${sensor.quantidadePulsos != null ? sensor.quantidadePulsos : 0}">0</div>
+                    </div>
+                </th:block>
+                <th:block th:unless="${sensor.mpu6050 or sensor.hw201}">
                     <div class="stat-item">
                         <div class="stat-label">LDR Atual (ADC)</div>
                         <div class="stat-value" th:text="${sensor.ultimoValorLdr != null ? sensor.ultimoValorLdr : 0}">0</div>
@@ -140,7 +152,7 @@
                     <div class="stat-value" th:text="${sensor.ultimaLeituraTexto}">—</div>
                 </div>
                 <div class="stat-item">
-                    <div class="stat-label" th:text="${sensor.mpu6050} ? 'Movimentos / Pulsos' : 'Pulsos Acumulados'">Pulsos Acumulados</div>
+                    <div class="stat-label" th:text="${sensor.mpu6050} ? 'Movimentos / Pulsos' : (${sensor.hw201} ? 'Peças / Pulsos Acumulados' : 'Pulsos Acumulados')">Pulsos Acumulados</div>
                     <div class="stat-value" th:text="${sensor.quantidadePulsos != null ? sensor.quantidadePulsos : 0}">0</div>
                 </div>
             </div>
@@ -209,7 +221,7 @@
     <!-- Gráfico de Histórico -->
     <div class="card full-width">
         <div class="card-head">
-            <div class="card-title" th:text="${sensor.mpu6050} ? 'Histórico de Movimento (MPU-6050)' : 'Histórico de Leituras (LDR)'">Histórico de Leituras</div>
+            <div class="card-title" th:text="${sensor.mpu6050} ? 'Histórico de Movimento (MPU-6050)' : (${sensor.hw201} ? 'Histórico de Detecções IR (HW-201)' : 'Histórico de Leituras (LDR)')">Histórico de Leituras</div>
             <span style="font-family:var(--font-mono);font-size:11px;color:#4A5568;">Últimas 30 leituras</span>
         </div>
         <div class="card-body">
@@ -219,7 +231,10 @@
             <p th:if="${!#lists.isEmpty(historico) and sensor.mpu6050}" style="text-align:center;color:#4A5568;margin-bottom:20px;">
                 Vibração RMS (g) e Velocidade Angular (°/s) persistidas no banco (mais antigas → mais recentes).
             </p>
-            <p th:if="${!#lists.isEmpty(historico) and !sensor.mpu6050}" style="text-align:center;color:#4A5568;margin-bottom:20px;">
+            <p th:if="${!#lists.isEmpty(historico) and sensor.hw201}" style="text-align:center;color:#4A5568;margin-bottom:20px;">
+                Passagens de peças e detecções infravermelhas (HW-201) persistidas no banco (1 = Peça / Pulso, 0 = Caminho Livre).
+            </p>
+            <p th:if="${!#lists.isEmpty(historico) and !sensor.mpu6050 and !sensor.hw201}" style="text-align:center;color:#4A5568;margin-bottom:20px;">
                 Leituras LDR (ADC 0–4095) persistidas no banco (mais antigas → mais recentes).
             </p>
             <div class="chart-container">
@@ -236,6 +251,7 @@
 
     const historico = /*[[${historico}]]*/ [];
     const isMpu6050 = /*[[${sensor.mpu6050}]]*/ false;
+    const isHw201   = /*[[${sensor.hw201}]]*/ false;
     const ctx = document.getElementById('historicoChart')?.getContext('2d');
     if (ctx && typeof Chart !== 'undefined') {
         const pontos = Array.isArray(historico) ? historico : [];
@@ -294,6 +310,41 @@
                             min: 0,
                             grid: { drawOnChartArea: false },
                             title: { display: true, text: 'Giroscópio (°/s)' }
+                        }
+                    }
+                }
+            });
+        } else if (isHw201) {
+            const deteccoes = pontos.map(h => (h && h.pulsoDetectado ? 1 : (h && h.laserDetectado === false ? 0.5 : 0)));
+            new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels.length ? labels : ['—'],
+                    datasets: [{
+                        label: 'Detecção IR HW-201 (1 = Peça, 0.5 = Obstruído, 0 = Livre)',
+                        data: deteccoes.length ? deteccoes : [0],
+                        borderColor: '#059669',
+                        backgroundColor: 'rgba(5, 150, 105, 0.14)',
+                        stepped: true,
+                        fill: true,
+                        pointRadius: 4,
+                        pointHoverRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { labels: { font: { family: 'IBM Plex Mono, monospace' } } }
+                    },
+                    scales: {
+                        y: {
+                            min: 0,
+                            max: 1.1,
+                            ticks: {
+                                stepSize: 0.5,
+                                callback: v => v === 1 ? 'Peça' : (v === 0.5 ? 'Obstruído' : (v === 0 ? 'Livre' : ''))
+                            }
                         }
                     }
                 }

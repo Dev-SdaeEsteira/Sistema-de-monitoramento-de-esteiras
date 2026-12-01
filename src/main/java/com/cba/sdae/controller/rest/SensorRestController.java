@@ -190,17 +190,23 @@ public class SensorRestController {
         Double gyroPicoDps   = firstDouble(body, "gyroPicoDps", "velocidadeAngular");
         Boolean sensorOk     = parseBoolean(body.containsKey("sensorOk") ? body.get("sensorOk") : body.get("mpuConectado"));
 
+        // Campos nativos do módulo HW-201 (Sensor de Obstáculo Infravermelho IR)
+        Boolean objetoDetectado = parseBoolean(body.containsKey("objetoDetectado")
+                ? body.get("objetoDetectado") : body.get("obstaculoDetectado"));
+        Integer pulsosNaJanela = parseInteger(body.get("pulsosNaJanela"));
+
         com.cba.sdae.model.Mpu6050Telemetria mpu = new com.cba.sdae.model.Mpu6050Telemetria(
                 ax, ay, az, gx, gy, gz, vibracaoRmsG, vibracaoPicoG, gyroPicoDps, sensorOk);
 
-        // Validação mínima: precisa ter ao menos telemetria MPU-6050, valorLdr, pulsoDetectado ou valor
-        if (valorLdr == null && valorLegado == null && pulsoDetectado == null && !mpu.temDados()) {
+        // Validação mínima: precisa ter ao menos telemetria MPU-6050, HW-201, valorLdr, pulsoDetectado ou valor
+        if (valorLdr == null && valorLegado == null && pulsoDetectado == null && objetoDetectado == null && !mpu.temDados()) {
             return ResponseEntity.badRequest().body(Map.of(
-                    "erro", "Informe telemetria MPU-6050 (ax/ay/az, gx/gy/gz, vibracaoRmsG, gyroPicoDps), 'valorLdr', 'pulsoDetectado' ou 'valor'."));
+                    "erro", "Informe telemetria MPU-6050, HW-201 ('objetoDetectado'/'pulsoDetectado'), 'valorLdr' ou 'valor'."));
         }
 
         Map<String, Object> resultado = sensorService.processarTelemetria(
-                s.getId(), valorLdr, laserDetectado, pulsoDetectado, timestamp, valorLegado, mpu.temDados() ? mpu : null);
+                s.getId(), valorLdr, laserDetectado, pulsoDetectado, timestamp, valorLegado,
+                mpu.temDados() ? mpu : null, objetoDetectado, pulsosNaJanela);
 
         return ResponseEntity.ok(resultado);
     }

@@ -201,10 +201,30 @@ public class Sensor {
     public Double getVelocidadeAngular()       { return velocidadeAngular; }
     public void setVelocidadeAngular(Double v) { this.velocidadeAngular = v; }
 
+    @JsonProperty("hw201")
+    public boolean isHw201() {
+        if (tipo != null) {
+            String t = tipo.toUpperCase();
+            if (t.contains("HW-201") || t.contains("HW201") || t.contains("INFRAVERMELHO") || t.contains("OBST") || t.contains(" IR")) {
+                return true;
+            }
+        }
+        if (modelo != null) {
+            String m = modelo.toUpperCase();
+            if (m.contains("HW-201") || m.contains("HW201")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @JsonProperty("mpu6050")
     public boolean isMpu6050() {
         if (tipo != null && tipo.toUpperCase().contains("MPU")) {
             return true;
+        }
+        if (isHw201()) {
+            return false;
         }
         return vibracaoRms != null || aceleracaoX != null || velocidadeAngular != null;
     }

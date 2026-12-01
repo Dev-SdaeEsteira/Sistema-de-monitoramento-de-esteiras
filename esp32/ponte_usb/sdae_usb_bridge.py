@@ -104,6 +104,8 @@ def montar_payload_api(dados_serial: dict[str, Any]) -> dict[str, Any]:
         "valorLdr",
         "laserDetectado",
         "pulsoDetectado",
+        "objetoDetectado",
+        "pulsosNaJanela",
         "sensorOk",
         "vibracaoRmsG",
         "vibracaoPicoG",
@@ -160,9 +162,13 @@ def formatar_resumo_mpu(dados: dict[str, Any]) -> str:
         partes.append(f"Giro={dados['gyroPicoDps']}dps")
     if "valor" in dados:
         partes.append(f"Indice={dados['valor']}%")
-    if "valorLdr" in dados and "vibracaoRmsG" not in dados:
+    if "objetoDetectado" in dados:
+        partes.append(f"IR={'PECA' if dados['objetoDetectado'] else 'LIVRE'}")
+    if "pulsosNaJanela" in dados:
+        partes.append(f"Pulsos={dados['pulsosNaJanela']}")
+    if "valorLdr" in dados and "vibracaoRmsG" not in dados and "objetoDetectado" not in dados:
         partes.append(f"LDR={dados['valorLdr']}")
-    if "laserDetectado" in dados and "vibracaoRmsG" not in dados:
+    if "laserDetectado" in dados and "vibracaoRmsG" not in dados and "objetoDetectado" not in dados:
         partes.append(f"Laser={'OK' if dados['laserDetectado'] else 'INTERROMPIDO'}")
     if "pulsoDetectado" in dados:
         partes.append(f"Mov={'SIM' if dados['pulsoDetectado'] else 'NAO'}")
@@ -200,7 +206,7 @@ def executar_ponte(
     while True:
         try:
             with serial_mod.Serial(porta_alvo, baudrate=baud, timeout=1.0) as ser:
-                print(f"[{hora_atual()}] Conectado à porta {porta_alvo}. Aguardando leituras do sensor (MPU-6050 / Laser+LDR)...")
+                print(f"[{hora_atual()}] Conectado à porta {porta_alvo}. Aguardando leituras do sensor (HW-201 / MPU-6050 / Laser+LDR)...")
                 while True:
                     linha_bytes = ser.readline()
                     if not linha_bytes:
