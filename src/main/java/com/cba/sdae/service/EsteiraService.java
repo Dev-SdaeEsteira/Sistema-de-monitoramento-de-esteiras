@@ -111,6 +111,13 @@ public class EsteiraService {
             entidadeParaSalvar.setEstado(EstadoEsteira.STOPPED);
         }
 
+        // Ao desativar uma esteira em operação, garante que o estado não fique preso em RUNNING
+        if (!Boolean.TRUE.equals(entidadeParaSalvar.getAtiva())
+                && entidadeParaSalvar.getEstado() == EstadoEsteira.RUNNING) {
+            entidadeParaSalvar.setEstado(EstadoEsteira.STOPPED);
+            entidadeParaSalvar.setTempoParadaInicio(LocalDateTime.now());
+        }
+
         Esteira salva = esteiraRepository.save(entidadeParaSalvar);
 
         // Registrar auditoria

@@ -120,6 +120,12 @@
                                     th:selected="${sensor.esteira != null and sensor.esteira.id == e.id}">Esteira</option>
                         </select>
                     </div>
+
+                    <div class="form-group full">
+                        <label class="form-label" for="descricao">Descrição / Local de Montagem</label>
+                        <input type="text" class="form-input" id="descricao" th:field="*{descricao}" maxlength="255"
+                               placeholder="Ex.: Fixado na carcaça do motor principal (I2C GPIO 21/22)">
+                    </div>
                 </div>
             </div>
             <div class="form-actions">
@@ -131,15 +137,21 @@
         <!-- Chave de API do ESP32/Arduino — só existe depois do sensor já ter sido salvo -->
         <div th:if="${sensor.id != null and sensor.apiKey != null}"
              style="margin:0 24px 24px;padding:16px;border:1px dashed var(--border);border-radius:var(--r-md);background:var(--bg);">
-            <div class="card-sub" style="margin-bottom:8px;">Chave de API (ESP32 Wi-Fi ou Ponte USB)</div>
+            <div class="card-sub" style="margin-bottom:8px;">Configuração do Hardware (ESP32 Wi-Fi ou Ponte USB)</div>
             <p style="font-size:13px;color:var(--muted);margin-bottom:10px;line-height:1.5;">
-                Cole esta chave em <code>API_KEY</code> no firmware do ESP32 (Wi-Fi) ou passe em <code>--api-key</code>
-                na ponte USB (<code>sdae_usb_bridge.py</code>). Ela autentica o sensor sem precisar de login.
+                Use <code>SENSOR_ID = <span th:text="${sensor.id}">1</span></code> e a chave abaixo em <code>API_KEY</code>
+                no firmware do ESP32 (Wi-Fi) ou na ponte USB (<code>sdae_usb_bridge.py</code>).
             </p>
-            <div style="display:flex;gap:8px;align-items:center;">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                 <input type="text" id="campoApiKey" readonly th:value="${sensor.apiKey}"
-                       style="flex:1;font-family:var(--font-mono);font-size:13px;padding:8px 12px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);">
+                       style="flex:1;min-width:240px;font-family:var(--font-mono);font-size:13px;padding:8px 12px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);">
                 <button type="button" id="btnCopiarApiKey" class="btn btn-ghost" style="padding:8px 14px;">Copiar</button>
+                <button type="button" id="btnRotacionarApiKey" th:attr="data-sensor-id=${sensor.id}" class="btn btn-ghost" style="padding:8px 14px;color:#B45309;border-color:rgba(245,158,11,.4);">↻ Rotacionar Chave</button>
+            </div>
+            <div style="margin-top:12px;">
+                <div style="font-size:11px;font-family:var(--font-mono);color:#64748B;margin-bottom:4px;">COMANDO PONTE USB:</div>
+                <code id="cmdPonteUsb" style="display:block;font-size:12px;padding:8px 10px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:4px;word-break:break-all;"
+                      th:text="'python esp32/ponte_usb/sdae_usb_bridge.py --sensor-id ' + ${sensor.id} + ' --api-key ' + ${sensor.apiKey}">python esp32/ponte_usb/sdae_usb_bridge.py --sensor-id 1 --api-key ...</code>
             </div>
         </div>
     </div>
@@ -151,22 +163,46 @@
 </main>
 
 <script>
-    setInterval(()=>{const d=new Date();document.getElementById('clk').textContent=d.toLocaleTimeString('pt-BR');},1000);
+    setInterval(()=>{const el=document.getElementById('clk');if(el)el.textContent=new Date().toLocaleTimeString('pt-BR');},1000);
     (()=>{const d=new Date();const el=document.getElementById('fdate');if(el)el.textContent=d.toLocaleDateString('pt-BR',{day:'2-digit',month:'long',year:'numeric'});})();
 
-    // Copiar chave de API do ESP32
+    // Copiar e rotacionar chave de API do ESP32
     (() => {
         const btn = document.getElementById('btnCopiarApiKey');
+        const btnRot = document.getElementById('btnRotacionarApiKey');
         const campo = document.getElementById('campoApiKey');
-        if (!btn || !campo) return;
-        btn.addEventListener('click', () => {
-            campo.select();
-            navigator.clipboard.writeText(campo.value).then(() => {
-                const textoOriginal = btn.textContent;
-                btn.textContent = 'Copiado!';
-                setTimeout(() => { btn.textContent = textoOriginal; }, 1500);
+        const cmdUsb = document.getElementById('cmdPonteUsb');
+        if (btn && campo) {
+            btn.addEventListener('click', () => {
+                campo.select();
+                navigator.clipboard.writeText(campo.value).then(() => {
+                    const textoOriginal = btn.textContent;
+                    btn.textContent = 'Copiado!';
+                    setTimeout(() => { btn.textContent = textoOriginal; }, 1500);
+                });
             });
-        });
+        }
+        if (btnRot && campo) {
+            btnRot.addEventListener('click', async () => {
+                if (!confirm('Gerar uma nova Chave de API? A chave anterior deixará de funcionar imediatamente no ESP32.')) return;
+                const sensorId = btnRot.dataset.sensorId;
+                try {
+                    btnRot.disabled = true;
+                    const resp = await Sensores.rotacionarApiKey(sensorId);
+                    if (resp && resp.apiKey) {
+                        campo.value = resp.apiKey;
+                        if (cmdUsb) {
+                            cmdUsb.textContent = `python esp32/ponte_usb/sdae_usb_bridge.py --sensor-id ${sensorId} --api-key ${resp.apiKey}`;
+                        }
+                        alert('Nova Chave de API gerada! Atualize o ESP32 ou a ponte USB.');
+                    }
+                } catch (err) {
+                    alert('Erro ao rotacionar chave: ' + (err.message || err));
+                } finally {
+                    btnRot.disabled = false;
+                }
+            });
+        }
     })();
 </script>
 <th:block th:replace="~{fragments/sdae-scripts :: bundle(null)}"></th:block>

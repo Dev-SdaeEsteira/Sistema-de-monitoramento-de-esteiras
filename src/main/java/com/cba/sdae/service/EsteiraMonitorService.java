@@ -44,7 +44,7 @@ public class EsteiraMonitorService {
         LocalDateTime agora = LocalDateTime.now();
 
         for (Esteira esteira : esteiras) {
-            if (esteira.isExcluido() || !esteira.getAtiva()) {
+            if (esteira.isExcluido() || !Boolean.TRUE.equals(esteira.getAtiva())) {
                 continue;
             }
 

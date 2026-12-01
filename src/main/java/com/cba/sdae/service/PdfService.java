@@ -99,12 +99,12 @@ public class PdfService {
         cell.setPadding(20);
         cell.setBorder(Rectangle.NO_BORDER);
 
-        Paragraph titulo = new Paragraph("SDAE — Sistema de Automação de Esteiras", FONT_TITULO);
+        Paragraph titulo = new Paragraph("SDAE — Sistema de Detecção e Automação de Esteiras", FONT_TITULO);
         titulo.setAlignment(Element.ALIGN_LEFT);
         cell.addElement(titulo);
 
         String dataAtual = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm"));
-        Paragraph sub = new Paragraph("Relatório Operacional · CBA — Companhia Brasileira de Alumínio · Gerado em " + dataAtual, FONT_SUBTITULO);
+        Paragraph sub = new Paragraph("Relatório Operacional de Telemetria (MPU-6050 & Laser + LDR) · Gerado em " + dataAtual, FONT_SUBTITULO);
         sub.setSpacingBefore(4);
         cell.addElement(sub);
 
@@ -164,18 +164,20 @@ public class PdfService {
 
     // ── Tabela de Sensores ────────────────────────────────────────
     private void adicionarTabelaSensores(Document doc, List<Sensor> sensores) throws DocumentException {
-        PdfPTable table = new PdfPTable(new float[]{1f, 3f, 2f, 2f});
+        PdfPTable table = new PdfPTable(new float[]{0.8f, 2.4f, 2.2f, 2.6f, 1.3f, 1.5f});
         table.setWidthPercentage(100);
 
         // Headers
         headerCell(table, "ID");
-        headerCell(table, "Modelo");
-        headerCell(table, "Leitura Atual");
-        headerCell(table, "Nível de Risco");
+        headerCell(table, "Modelo / Tipo");
+        headerCell(table, "Esteira");
+        headerCell(table, "Telemetria Atual");
+        headerCell(table, "Conexão");
+        headerCell(table, "Risco");
 
         if (sensores.isEmpty()) {
             PdfPCell vazio = new PdfPCell(new Phrase("Nenhum sensor cadastrado.", FONT_CELULA));
-            vazio.setColspan(4);
+            vazio.setColspan(6);
             vazio.setHorizontalAlignment(Element.ALIGN_CENTER);
             vazio.setPadding(10);
             table.addCell(vazio);
@@ -183,9 +185,28 @@ public class PdfService {
             boolean linha = false;
             for (Sensor s : sensores) {
                 Color bg = linha ? CINZA_CLARO : BRANCO;
+                String modeloTipo = (s.getModelo() != null ? s.getModelo() : "—")
+                        + "\n(" + (s.isMpu6050() ? "MPU-6050" : "Laser + LDR") + ")";
+                String esteiraNome = s.getEsteira() != null && s.getEsteira().getNome() != null
+                        ? s.getEsteira().getNome() : "—";
+                String telemetria;
+                double leituraPct = s.getLeituraAtual() != null ? s.getLeituraAtual() : 0.0;
+                if (s.isMpu6050()) {
+                    double vib = s.getVibracaoRms() != null ? s.getVibracaoRms() : 0.0;
+                    double giro = s.getVelocidadeAngular() != null ? s.getVelocidadeAngular() : 0.0;
+                    telemetria = String.format("Vib: %.3fg | Giro: %.1f°/s\nÍndice: %.1f%%", vib, giro, leituraPct);
+                } else {
+                    int ldr = s.getUltimoValorLdr() != null ? s.getUltimoValorLdr() : 0;
+                    String feixe = Boolean.TRUE.equals(s.getLaserDetectado()) ? "OK" : "Interrompido";
+                    telemetria = String.format("LDR: %d (%s)\nÍndice: %.1f%%", ldr, feixe, leituraPct);
+                }
+                String conexao = s.isConectado() ? "Online" : "Offline";
+
                 dataCell(table, String.valueOf(s.getId()), bg);
-                dataCell(table, s.getModelo() != null ? s.getModelo() : "—", bg);
-                dataCell(table, String.format("%.1f%%", s.getLeituraAtual() != null ? s.getLeituraAtual() : 0), bg);
+                dataCell(table, modeloTipo, bg);
+                dataCell(table, esteiraNome, bg);
+                dataCell(table, telemetria, bg);
+                dataCell(table, conexao, bg);
                 badgeCell(table, s.getNivelRisco(), bg);
                 linha = !linha;
             }
