@@ -121,6 +121,24 @@
                                placeholder="Ex.: Setor D — Pátio Sul" required>
                     </div>
 
+                    <div class="form-group">
+                        <label class="form-label" for="stopTimeoutSeconds">Timeout de Parada (seg)</label>
+                        <input type="number" class="form-input" id="stopTimeoutSeconds" th:field="*{stopTimeoutSeconds}"
+                               min="3" max="300" placeholder="15">
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label" for="offlineTimeoutSeconds">Timeout Offline (seg)</label>
+                        <input type="number" class="form-input" id="offlineTimeoutSeconds" th:field="*{offlineTimeoutSeconds}"
+                               min="5" max="300" placeholder="15">
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label" for="ldrThreshold">Limiar LDR (se usar Laser + LDR)</label>
+                        <input type="number" class="form-input" id="ldrThreshold" th:field="*{ldrThreshold}"
+                               min="0" max="4095" placeholder="1800">
+                    </div>
+
                     <div class="form-group full">
                         <label class="toggle-wrap">
                             <input type="checkbox" th:field="*{ativa}">

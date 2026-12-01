@@ -116,7 +116,13 @@ public class SensorTestRestController {
 
         switch (comando) {
             case "START" -> {
-                // Simula sensor enviando pulsos válidos
+                if (sensor.isMpu6050()) {
+                    var mpu = new com.cba.sdae.model.Mpu6050Telemetria(
+                            0.02, -0.01, 1.00, 1.2, -0.8, 14.2, 0.145, 0.210, 14.2, true);
+                    return ResponseEntity.ok(sensorService.processarTelemetria(
+                            sensorId, null, true, true, agora, null, mpu));
+                }
+                // Simula sensor óptico enviando pulsos válidos
                 return ResponseEntity.ok(sensorService.processarTelemetria(
                         sensorId, 1850, true, true, agora, null));
             }
@@ -158,6 +164,7 @@ public class SensorTestRestController {
             case "ONLINE" -> {
                 esteira.setEstado(EstadoEsteira.STOPPED);
                 esteira.setUltimoContato(agora);
+                esteira.setTempoParadaInicio(agora);
                 sensor.setUltimoContato(agora);
                 esteiraRepository.save(esteira);
                 sensorService.salvar(sensor);
@@ -193,9 +200,21 @@ public class SensorTestRestController {
                         "mensagem", "Comando LASER_LOST registrado com sucesso."
                 ));
             }
+            case "MPU_FAULT" -> {
+                var mpuFalha = new com.cba.sdae.model.Mpu6050Telemetria(
+                        0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, false);
+                return ResponseEntity.ok(sensorService.processarTelemetria(
+                        sensorId, null, false, false, agora, null, mpuFalha));
+            }
+            case "HIGH_VIBRATION" -> {
+                var mpuAlta = new com.cba.sdae.model.Mpu6050Telemetria(
+                        0.85, -0.40, 1.32, 42.0, 35.0, 145.0, 1.150, 1.420, 145.0, true);
+                return ResponseEntity.ok(sensorService.processarTelemetria(
+                        sensorId, null, true, true, agora, null, mpuAlta));
+            }
             default -> {
                 return ResponseEntity.badRequest().body(Map.of(
-                        "erro", "Comando desconhecido: " + comando + ". Comandos permitidos: START, STOP, OFFLINE, ONLINE, LASER_LOST."
+                        "erro", "Comando desconhecido: " + comando + ". Comandos permitidos: START, STOP, OFFLINE, ONLINE, LASER_LOST, MPU_FAULT, HIGH_VIBRATION."
                 ));
             }
         }
@@ -208,7 +227,7 @@ public class SensorTestRestController {
     }
 
     private Boolean parseBoolean(Object obj) {
-        if (obj == null) return false;
+        if (obj == null) return null;
         if (obj instanceof Boolean b) return b;
         return Boolean.parseBoolean(obj.toString().trim());
     }

@@ -62,6 +62,16 @@ public class DashboardRestController {
         var ultimosEventos        = eventoService.listarMaisRecentes(10);
 
         List<Esteira> listaEsteiras = esteiraService.listarTodas();
+        // Agrupa sensores em memória com uma única consulta (evita N+1 por esteira)
+        Map<Long, List<Sensor>> sensoresPorEsteira = new HashMap<>();
+        for (Sensor s : sensorService.listarTodos()) {
+            if (s.getEsteira() != null && s.getEsteira().getId() != null) {
+                sensoresPorEsteira
+                        .computeIfAbsent(s.getEsteira().getId(), k -> new ArrayList<>())
+                        .add(s);
+            }
+        }
+
         List<Map<String, Object>> esteirasDto = new ArrayList<>();
 
         for (Esteira e : listaEsteiras) {
@@ -80,14 +90,21 @@ public class DashboardRestController {
             map.put("ultimoPulsoTexto", e.getUltimoPulsoTexto());
             map.put("ultimaComunicacaoTexto", e.getUltimaComunicacaoTexto());
 
-            // Sensor vinculado principal
-            List<Sensor> sensList = e.getSensores();
-            if (sensList != null && !sensList.isEmpty()) {
-                Sensor prim = sensList.get(0);
+            // Sensor vinculado principal (prioriza o sensor conectado / com comunicação mais recente)
+            List<Sensor> sensList = sensoresPorEsteira.getOrDefault(e.getId(), Collections.emptyList());
+            map.put("totalSensoresEsteira", sensList.size());
+            if (!sensList.isEmpty()) {
+                Sensor prim = sensList.stream()
+                        .max(Comparator
+                                .comparing(Sensor::isConectado)
+                                .thenComparing(s -> s.getUltimoContato() != null ? s.getUltimoContato() : LocalDateTime.MIN))
+                        .orElse(sensList.get(0));
+                boolean nuncaConectou = prim.getUltimoContato() == null && prim.getUltimaLeitura() == null;
                 map.put("sensorId", prim.getId());
                 map.put("sensorNome", prim.getModelo());
                 map.put("sensorTipo", prim.getTipo());
                 map.put("sensorMpu6050", prim.isMpu6050());
+                map.put("sensorNuncaConectou", nuncaConectou);
                 map.put("sensorValorLdr", prim.getUltimoValorLdr());
                 map.put("sensorLeituraAtual", prim.getLeituraAtual());
                 map.put("sensorLaser", prim.getLaserDetectado());
@@ -107,6 +124,7 @@ public class DashboardRestController {
             } else {
                 map.put("sensorNome", "Sem sensor");
                 map.put("sensorMpu6050", false);
+                map.put("sensorNuncaConectou", true);
                 map.put("sensorValorLdr", 0);
                 map.put("sensorLeituraAtual", 0.0);
                 map.put("sensorLaser", false);
@@ -141,7 +159,7 @@ public class DashboardRestController {
      * Endpoint para dados do gráfico histórico (MPU-6050 e LDR).
      * Suporta períodos: 5m, 15m, 1h, 24h.
      */
-    @GetMapping("/grafico-ldr")
+    @GetMapping({"/grafico-ldr", "/grafico-telemetria"})
     public List<Map<String, Object>> graficoLdr(
             @RequestParam(required = false) Long esteiraId,
             @RequestParam(required = false) Long sensorId,

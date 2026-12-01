@@ -272,4 +272,74 @@ class Mpu6050IntegrationTest extends BaseIntegrationTest {
                     .andExpect(content().string(containsString("<!DOCTYPE html>")));
         }
     }
+
+    @Test
+    @WithMockUser(username = "engenheiro", roles = "ENGENHEIRO")
+    @DisplayName("GET /api/eventos, alias /grafico-telemetria, comandos MPU_FAULT/HIGH_VIBRATION e exportação PDF devem estar alinhados")
+    void alinhamentoBackendSensores_eventosSimuladorDesativacaoEPdf() throws Exception {
+        // 1. Sensor criado com tipo padrão ("Laser + LDR") recebendo telemetria MPU-6050 deve se auto-alinhar
+        Sensor sensorPadrao = new Sensor();
+        sensorPadrao.setModelo("ESP32-AUTO-MPU");
+        sensorPadrao.setEsteira(esteira);
+        sensorPadrao.setApiKey("CHAVE-AUTO-MPU-01");
+        sensorPadrao = sensorRepository.save(sensorPadrao);
+
+        mockMvc.perform(post("/api/sensores/" + sensorPadrao.getId() + "/leitura")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-API-Key", "CHAVE-AUTO-MPU-01")
+                        .content("{\"vibracaoRmsG\": 0.120, \"gyroPicoDps\": 12.0, \"ax\": 0.01, \"ay\": 0.0, \"az\": 1.0, \"sensorOk\": true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tipo").value("MPU-6050 (Acelerômetro + Giroscópio)"))
+                .andExpect(jsonPath("$.estadoEsteira").value("RUNNING"));
+
+        // 2. Comandos de simulação MPU_FAULT e HIGH_VIBRATION
+        mockMvc.perform(post("/api/test/sensores/" + sensorMpu.getId() + "/comando/HIGH_VIBRATION"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nivelRisco").value("CRITICO"));
+
+        mockMvc.perform(post("/api/test/sensores/" + sensorMpu.getId() + "/comando/MPU_FAULT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sensorOk").value(false))
+                .andExpect(jsonPath("$.nivelRisco").value("CRITICO"));
+
+        // 3. API /api/eventos e /api/eventos/esteira/{id}
+        mockMvc.perform(get("/api/eventos"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$[0].esteiraNome").value("Esteira MPU Principal"));
+
+        mockMvc.perform(get("/api/eventos/esteira/" + esteira.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
+
+        // 4. Alias /api/dashboard/grafico-telemetria
+        mockMvc.perform(get("/api/dashboard/grafico-telemetria").param("esteiraId", String.valueOf(esteira.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].temDadosMpu6050").value(true));
+
+        // 5. Exportação PDF com sensores MPU-6050 e Laser+LDR
+        Sensor sensorOptico = new Sensor();
+        sensorOptico.setModelo("ESP32-LASER-01");
+        sensorOptico.setTipo("Laser + LDR");
+        sensorOptico.setEsteira(esteira);
+        sensorOptico.setApiKey("CHAVE-OPTICO-PDF-01");
+        sensorRepository.save(sensorOptico);
+
+        byte[] pdfBytes = mockMvc.perform(get("/relatorios/exportar-pdf"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_PDF))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(pdfBytes.length).isGreaterThan(500);
+        assertThat(new String(pdfBytes, 0, 4)).isEqualTo("%PDF");
+
+        // 6. Desativar esteira em RUNNING deve transicionar para STOPPED
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .patch("/api/esteiras/" + esteira.getId() + "/status")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\": \"INATIVA\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ativa").value(false))
+                .andExpect(jsonPath("$.estado").value("STOPPED"));
+    }
 }

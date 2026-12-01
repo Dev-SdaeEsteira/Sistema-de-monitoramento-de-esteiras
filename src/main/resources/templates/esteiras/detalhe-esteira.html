@@ -114,7 +114,8 @@
                     <span class="stat-label">Última Comunicação</span>
                     <span class="stat-value" th:text="${esteira.ultimaComunicacaoTexto}">—</span>
                 </div>
-                <div class="stat-item">
+                <div class="stat-item"
+                     th:if="${sensoresVinculados == null or #lists.isEmpty(sensoresVinculados) or !#lists.isEmpty(sensoresVinculados.?[!mpu6050])}">
                     <span class="stat-label">Limiar LDR (Threshold)</span>
                     <span class="stat-value" th:text="${esteira.ldrThreshold}">1800</span>
                 </div>
@@ -137,11 +138,14 @@
                 <span class="card-sub" th:text="${sensoresVinculados != null ? #lists.size(sensoresVinculados) : 0} + ' sensor(es)'">1 sensor</span>
             </div>
             <div class="card-body">
-                <div th:if="${sensoresVinculados != null and !#lists.isEmpty(sensoresVinculados)}"
-                     th:with="s=${sensoresVinculados[0]}">
+                <div th:each="s, iter : ${sensoresVinculados}"
+                     th:style="${iter.index > 0} ? 'margin-top:18px;padding-top:18px;border-top:2px dashed #E2E8F0;' : ''">
                     <div class="stat-item">
                         <span class="stat-label">Modelo / Tipo</span>
-                        <span class="stat-value" th:text="${s.modelo} + ' (' + ${s.tipo} + ')'">MPU-001</span>
+                        <span class="stat-value">
+                            <a th:href="@{'/sensores/detalhe/' + ${s.id}}" style="color:#2563EB;text-decoration:none;"
+                               th:text="${s.modelo} + ' (' + ${s.tipo} + ')'">MPU-001</a>
+                        </span>
                     </div>
                     <div class="stat-item">
                         <span class="stat-label">ID do Sensor</span>
@@ -172,7 +176,8 @@
                         </div>
                         <div class="stat-item">
                             <span class="stat-label">Comunicação I2C (MPU)</span>
-                            <span class="stat-value" th:text="${s.laserDetectado} ? 'OK (Respondendo)' : 'Falha / Aguardando'">OK</span>
+                            <span class="stat-value"
+                                  th:text="${s.ultimoContato == null and s.ultimaLeitura == null} ? 'Aguardando sinal' : (${s.laserDetectado} ? 'OK (Respondendo)' : 'Falha I2C')">OK</span>
                         </div>
                     </th:block>
                     <th:block th:unless="${s.mpu6050}">
@@ -182,7 +187,8 @@
                         </div>
                         <div class="stat-item">
                             <span class="stat-label">Laser Detectado</span>
-                            <span class="stat-value" th:text="${s.laserDetectado} ? 'Sim (Feixe Presente)' : 'Não (Interrompido)'">Sim</span>
+                            <span class="stat-value"
+                                  th:text="${s.ultimoContato == null and s.ultimaLeitura == null} ? 'Aguardando sinal' : (${s.laserDetectado} ? 'Sim (Feixe Presente)' : 'Não (Interrompido)')">Sim</span>
                         </div>
                     </th:block>
                     <div class="stat-item">
@@ -192,8 +198,9 @@
                     <div class="stat-item" sec:authorize="hasAnyRole('ENGENHEIRO', 'ADMINISTRADOR')">
                         <span class="stat-label">API Key do Sensor</span>
                         <div class="api-key-box">
-                            <span id="apiKeyText" th:text="${s.apiKey}">key-uuid</span>
-                            <button type="button" class="btn btn-ghost" style="padding:2px 8px;font-size:11px;" onclick="copiarApiKey()">Copiar</button>
+                            <span th:id="'apiKeyText-' + ${s.id}" th:text="${s.apiKey}">key-uuid</span>
+                            <button type="button" class="btn btn-ghost" style="padding:2px 8px;font-size:11px;"
+                                    th:attr="onclick=|copiarApiKey('apiKeyText-${s.id}')|">Copiar</button>
                         </div>
                     </div>
                 </div>
@@ -209,7 +216,7 @@
     <div class="card">
         <div class="card-head">
             <div class="card-title" id="chartTituloEsteira">Gráfico Histórico de Telemetria</div>
-            <span class="card-sub">Telemetria Real do Sensor</span>
+            <span class="card-sub">Telemetria Real do Sensor · Atualiza a cada 5s</span>
         </div>
         <div class="card-body">
             <div style="height:220px;position:relative;">
@@ -257,8 +264,8 @@
 </main>
 
 <script th:inline="javascript">
-    function copiarApiKey() {
-        const key = document.getElementById('apiKeyText')?.textContent;
+    function copiarApiKey(elemId) {
+        const key = document.getElementById(elemId)?.textContent;
         if (key) {
             navigator.clipboard.writeText(key).then(() => {
                 alert('Chave de API copiada para a área de transferência!');
@@ -266,23 +273,36 @@
         }
     }
 
-    // Carrega dados reais do gráfico via API
-    document.addEventListener('DOMContentLoaded', async () => {
+    // Carrega e atualiza dados reais do gráfico via API
+    document.addEventListener('DOMContentLoaded', () => {
         const esteiraId = /*[[${esteira.id}]]*/ 1;
-        try {
-            const res = await fetch(`/api/dashboard/grafico-ldr?esteiraId=${esteiraId}&periodo=15m`, { credentials: 'same-origin' });
-            if (!res.ok) return;
-            const dados = await res.json();
+        let chartInstance = null;
 
-            const labels = dados.map(d => d.hora);
-            const usaMpu = dados.some(d => d.temDadosMpu6050);
+        async function atualizarGraficoEsteira() {
+            try {
+                const res = await fetch(`/api/dashboard/grafico-telemetria?esteiraId=${esteiraId}&periodo=15m`, {
+                    credentials: 'same-origin',
+                    cache: 'no-store'
+                });
+                if (!res.ok) return;
+                const ct = res.headers.get('content-type') || '';
+                if (!ct.includes('application/json')) return;
+                const dados = await res.json();
 
-            const ctx = document.getElementById('leituraChart')?.getContext('2d');
-            if (ctx) {
+                const labels = dados.map(d => d.hora);
+                const usaMpu = dados.some(d => d.temDadosMpu6050);
+
+                const ctx = document.getElementById('leituraChart')?.getContext('2d');
+                if (!ctx || typeof Chart === 'undefined') return;
+                if (chartInstance) {
+                    chartInstance.destroy();
+                    chartInstance = null;
+                }
+
                 if (usaMpu) {
                     const tit = document.getElementById('chartTituloEsteira');
                     if (tit) tit.textContent = 'Gráfico Histórico — Vibração (g) e Giroscópio (°/s)';
-                    new Chart(ctx, {
+                    chartInstance = new Chart(ctx, {
                         type: 'line',
                         data: {
                             labels: labels.length > 0 ? labels : ['Sem dados'],
@@ -310,6 +330,7 @@
                             ]
                         },
                         options: {
+                            animation: false,
                             responsive: true,
                             maintainAspectRatio: false,
                             plugins: { legend: { labels: { font: { family: 'IBM Plex Mono' } } } },
@@ -321,7 +342,7 @@
                     });
                 } else {
                     const valores = dados.map(d => d.valorLdr);
-                    new Chart(ctx, {
+                    chartInstance = new Chart(ctx, {
                         type: 'line',
                         data: {
                             labels: labels.length > 0 ? labels : ['Sem dados'],
@@ -336,6 +357,7 @@
                             }]
                         },
                         options: {
+                            animation: false,
                             responsive: true,
                             maintainAspectRatio: false,
                             plugins: {
@@ -354,10 +376,13 @@
                         }
                     });
                 }
+            } catch (e) {
+                console.warn('Erro ao carregar gráfico:', e);
             }
-        } catch (e) {
-            console.warn('Erro ao carregar gráfico:', e);
         }
+
+        atualizarGraficoEsteira();
+        setInterval(atualizarGraficoEsteira, 5000);
     });
 </script>
 <th:block th:replace="~{fragments/sdae-scripts :: bundle(null)}"></th:block>

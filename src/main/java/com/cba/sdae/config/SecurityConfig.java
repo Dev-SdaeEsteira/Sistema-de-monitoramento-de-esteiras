@@ -108,7 +108,7 @@ public class SecurityConfig {
 
                         // ── CORRIGIDO (S1): API deixa de ser permitAll ─────────
                         // Leitura (GET) liberada para qualquer usuário autenticado.
-                        .requestMatchers(HttpMethod.GET, "/api/esteiras/**", "/api/sensores/**", "/api/alertas/**", "/api/dashboard", "/api/dashboard/**")
+                        .requestMatchers(HttpMethod.GET, "/api/esteiras/**", "/api/sensores/**", "/api/alertas/**", "/api/eventos", "/api/eventos/**", "/api/dashboard", "/api/dashboard/**")
                         .authenticated()
 
                         // Endpoint usado por dispositivos (ESP32) para enviar leitura.

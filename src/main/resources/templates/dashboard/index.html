@@ -460,13 +460,19 @@
                                   th:text="${e.sensores != null and !#lists.isEmpty(e.sensores)} ? ${e.sensores[0].ultimoValorLdr} : '—'">1820</span>
                         </td>
                         <td>
-                            <th:block th:if="${e.sensores != null and !#lists.isEmpty(e.sensores) and e.sensores[0].mpu6050}">
+                            <th:block th:if="${e.sensores == null or #lists.isEmpty(e.sensores)}">
+                                <span style="color:#64748B;">Sem sensor</span>
+                            </th:block>
+                            <th:block th:if="${e.sensores != null and !#lists.isEmpty(e.sensores) and e.sensores[0].ultimoContato == null and e.sensores[0].ultimaLeitura == null}">
+                                <span style="color:#64748B;font-weight:600;">Aguardando</span>
+                            </th:block>
+                            <th:block th:if="${e.sensores != null and !#lists.isEmpty(e.sensores) and (e.sensores[0].ultimoContato != null or e.sensores[0].ultimaLeitura != null) and e.sensores[0].mpu6050}">
                                 <span th:if="${e.sensores[0].laserDetectado}" style="color:#059669;font-weight:600;">MPU OK</span>
                                 <span th:unless="${e.sensores[0].laserDetectado}" style="color:#DC2626;font-weight:600;">Falha I2C</span>
                             </th:block>
-                            <th:block th:unless="${e.sensores != null and !#lists.isEmpty(e.sensores) and e.sensores[0].mpu6050}">
-                                <span th:if="${e.sensores != null and !#lists.isEmpty(e.sensores) and e.sensores[0].laserDetectado}" style="color:#059669;font-weight:600;">Detectado</span>
-                                <span th:unless="${e.sensores != null and !#lists.isEmpty(e.sensores) and e.sensores[0].laserDetectado}" style="color:#DC2626;font-weight:600;">Interrompido</span>
+                            <th:block th:if="${e.sensores != null and !#lists.isEmpty(e.sensores) and (e.sensores[0].ultimoContato != null or e.sensores[0].ultimaLeitura != null) and !e.sensores[0].mpu6050}">
+                                <span th:if="${e.sensores[0].laserDetectado}" style="color:#059669;font-weight:600;">Detectado</span>
+                                <span th:unless="${e.sensores[0].laserDetectado}" style="color:#DC2626;font-weight:600;">Interrompido</span>
                             </th:block>
                         </td>
                         <td th:text="${e.ultimoPulsoTexto}">—</td>

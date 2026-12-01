@@ -72,6 +72,15 @@ public class EsteiraController {
                 existente.setNome(esteira.getNome());
                 existente.setLocalizacao(esteira.getLocalizacao());
                 existente.setAtiva(esteira.getAtiva() != null ? esteira.getAtiva() : true);
+                if (esteira.getStopTimeoutSeconds() != null && esteira.getStopTimeoutSeconds() >= 3) {
+                    existente.setStopTimeoutSeconds(esteira.getStopTimeoutSeconds());
+                }
+                if (esteira.getOfflineTimeoutSeconds() != null && esteira.getOfflineTimeoutSeconds() >= 5) {
+                    existente.setOfflineTimeoutSeconds(esteira.getOfflineTimeoutSeconds());
+                }
+                if (esteira.getLdrThreshold() != null && esteira.getLdrThreshold() >= 0 && esteira.getLdrThreshold() <= 4095) {
+                    existente.setLdrThreshold(esteira.getLdrThreshold());
+                }
                 esteiraService.salvar(existente);
             } else {
                 Esteira nova = new Esteira(
@@ -79,6 +88,15 @@ public class EsteiraController {
                         esteira.getLocalizacao(),
                         esteira.getAtiva() != null ? esteira.getAtiva() : true
                 );
+                if (esteira.getStopTimeoutSeconds() != null && esteira.getStopTimeoutSeconds() >= 3) {
+                    nova.setStopTimeoutSeconds(esteira.getStopTimeoutSeconds());
+                }
+                if (esteira.getOfflineTimeoutSeconds() != null && esteira.getOfflineTimeoutSeconds() >= 5) {
+                    nova.setOfflineTimeoutSeconds(esteira.getOfflineTimeoutSeconds());
+                }
+                if (esteira.getLdrThreshold() != null && esteira.getLdrThreshold() >= 0 && esteira.getLdrThreshold() <= 4095) {
+                    nova.setLdrThreshold(esteira.getLdrThreshold());
+                }
                 esteiraService.salvar(nova);
             }
             return "redirect:/esteiras";
