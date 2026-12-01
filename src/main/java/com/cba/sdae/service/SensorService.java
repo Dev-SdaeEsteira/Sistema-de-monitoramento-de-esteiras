@@ -181,14 +181,29 @@ public class SensorService {
     }
 
     /**
-     * Processa telemetria completa de sensores MPU-6050 (acelerômetro + giroscópio)
-     * ou ópticos (Laser + LDR), persistindo os 6 eixos e vibração quando enviados.
+     * Processa telemetria completa de sensores MPU-6050 (acelerômetro + giroscópio),
+     * HW-201 (infravermelho IR) ou ópticos (Laser + LDR).
      */
     @Transactional
     public Map<String, Object> processarTelemetria(Long sensorId, Integer valorLdr,
                                                    Boolean laserDetectado, Boolean pulsoDetectado,
                                                    LocalDateTime timestamp, Double valorLegado,
                                                    Mpu6050Telemetria mpu) {
+        return processarTelemetria(sensorId, valorLdr, laserDetectado, pulsoDetectado,
+                timestamp, valorLegado, mpu, null, null);
+    }
+
+    /**
+     * Processa telemetria completa de sensores MPU-6050, HW-201 (IR) ou Laser + LDR,
+     * suportando contagem real de pulsos por janela e detecção de obstrução IR.
+     */
+    @Transactional
+    public Map<String, Object> processarTelemetria(Long sensorId, Integer valorLdr,
+                                                   Boolean laserDetectado, Boolean pulsoDetectado,
+                                                   LocalDateTime timestamp, Double valorLegado,
+                                                   Mpu6050Telemetria mpu,
+                                                   Boolean objetoDetectado,
+                                                   Integer pulsosNaJanela) {
         Sensor sensor = sensorRepository.findById(sensorId)
                 .orElseThrow(() -> new IllegalArgumentException("Sensor não encontrado: " + sensorId));
 
@@ -201,7 +216,9 @@ public class SensorService {
         boolean teveContatoAntes = sensor.getUltimoContato() != null;
         boolean laserAnterior = Boolean.TRUE.equals(sensor.getLaserDetectado());
         boolean temMpu = mpu != null && mpu.temDados();
-        boolean modoMpu = temMpu || sensor.isMpu6050();
+        boolean temHw201Payload = objetoDetectado != null;
+        boolean modoHw201 = !temMpu && (temHw201Payload || sensor.isHw201());
+        boolean modoMpu = temMpu || (!modoHw201 && sensor.isMpu6050());
 
         // 1. Determina estado de saúde do sensor, movimento/pulso e índice de risco (%)
         boolean sensorOkMpu = true;
@@ -226,6 +243,7 @@ public class SensorService {
         double pct;
         int ldr;
         boolean laser;
+        boolean objetoPresenteHw201 = false;
 
         if (modoMpu) {
             if (!sensorOkMpu) {
@@ -240,6 +258,24 @@ public class SensorService {
             }
             ldr = valorLdr != null ? valorLdr : (int) Math.round(pct * 40.95);
             laser = sensorOkMpu;
+        } else if (modoHw201) {
+            // Fluxo nativo HW-201 (Infravermelho IR): passagem de peça (pulso=true) é operação NORMAL;
+            // apenas obstrução contínua sem novo pulso eleva para ATENÇÃO.
+            objetoPresenteHw201 = objetoDetectado != null
+                    ? objetoDetectado
+                    : (laserDetectado != null && !laserDetectado);
+            laser = !objetoPresenteHw201; // true = caminho livre, false = objeto em frente ao sensor
+            ldr = valorLdr != null ? valorLdr : (objetoPresenteHw201 ? 100 : 900);
+
+            if (valorLegado != null) {
+                pct = Math.clamp(valorLegado, 0.0, 100.0);
+            } else if (pulso) {
+                pct = 15.0;
+            } else if (objetoPresenteHw201) {
+                pct = 45.0;
+            } else {
+                pct = 5.0;
+            }
         } else {
             // Fluxo original Laser + LDR preservado integralmente
             ldr = valorLdr != null ? valorLdr : (valorLegado != null ? (int) (valorLegado * 40.95) : (sensor.getUltimoValorLdr() != null ? sensor.getUltimoValorLdr() : 0));
@@ -265,9 +301,11 @@ public class SensorService {
         sensor.setLeituraAtual(pct);
         sensor.setNivelRisco(nivelRisco);
 
-        // Se chegar telemetria nativa do MPU-6050 em sensor ainda com tipo padrão "Laser + LDR", alinha automaticamente
+        // Auto-alinha tipo quando chegam dados nativos de MPU-6050 ou HW-201 em sensor com tipo padrão "Laser + LDR"
         if (temMpu && (sensor.getTipo() == null || "Laser + LDR".equalsIgnoreCase(sensor.getTipo().trim()))) {
             sensor.setTipo("MPU-6050 (Acelerômetro + Giroscópio)");
+        } else if (temHw201Payload && (sensor.getTipo() == null || "Laser + LDR".equalsIgnoreCase(sensor.getTipo().trim()))) {
+            sensor.setTipo("HW-201 (Infravermelho IR)");
         }
 
         if (temMpu) {
@@ -283,8 +321,9 @@ public class SensorService {
         }
 
         if (pulso) {
+            int incrementoPulsos = (pulsosNaJanela != null && pulsosNaJanela > 0) ? pulsosNaJanela : 1;
             sensor.setUltimoPulso(agora);
-            sensor.setQuantidadePulsos(sensor.getQuantidadePulsos() + 1);
+            sensor.setQuantidadePulsos(sensor.getQuantidadePulsos() + incrementoPulsos);
             esteira.setUltimoPulso(agora);
         }
 
@@ -324,7 +363,9 @@ public class SensorService {
 
                     String descInicio = modoMpu
                             ? "Movimento detectado pelo sensor MPU-6050 " + sensor.getModelo()
-                            : "Pulsos válidos detectados pelo sensor " + sensor.getModelo();
+                            : (modoHw201
+                                    ? "Passagem de peça detectada pelo sensor IR HW-201 " + sensor.getModelo()
+                                    : "Pulsos válidos detectados pelo sensor " + sensor.getModelo());
                     eventoService.registrarTransicao(esteira, TipoEventoEsteira.START, estadoAnterior,
                             EstadoEsteira.RUNNING, descInicio);
 
@@ -350,6 +391,12 @@ public class SensorService {
                     eventoService.registrarTransicao(esteira, TipoEventoEsteira.HIGH_VIBRATION, estadoAnterior,
                             esteira.getEstado(), String.format("Vibração/giro elevado no MPU-6050 %s (VibRMS=%.3fg, Giro=%.1f°/s)",
                                     sensor.getModelo(), vib, giro));
+                }
+            } else if (modoHw201) {
+                boolean estavaObstruidoAntes = (nivelRiscoAnterior == NivelRisco.ATENCAO || nivelRiscoAnterior == NivelRisco.CRITICO);
+                if (objetoPresenteHw201 && !pulso && !estavaObstruidoAntes) {
+                    eventoService.registrarTransicao(esteira, TipoEventoEsteira.IR_OBSTRUCTION, estadoAnterior,
+                            esteira.getEstado(), "Objeto parado/obstrução detectada em frente ao sensor IR HW-201 " + sensor.getModelo());
                 }
             } else if (valorLegado == null) {
                 if (!laser && (laserAnterior || !teveContatoAntes)) {
@@ -380,6 +427,8 @@ public class SensorService {
             if (nivelRisco != NivelRisco.NORMAL) {
                 if (modoMpu) {
                     verificarEDispararAlertaMpu(sensor, nivelRisco, pct, !sensorOkMpu);
+                } else if (modoHw201) {
+                    verificarEDispararAlertaHw201(sensor, nivelRisco, objetoPresenteHw201);
                 } else {
                     verificarEDispararAlerta(sensor, nivelRisco, pct, !laser && valorLegado == null);
                 }
@@ -388,7 +437,7 @@ public class SensorService {
             }
         }
 
-        // 6. Retorna mapa com formato da resposta da API (compatível + campos MPU-6050)
+        // 6. Retorna mapa com formato da resposta da API (compatível + campos MPU-6050 / HW-201)
         Map<String, Object> resposta = new java.util.LinkedHashMap<>();
         resposta.put("success", true);
         resposta.put("sensorId", sensor.getId());
@@ -397,8 +446,12 @@ public class SensorService {
         resposta.put("valorLdr", ldr);
         resposta.put("laserDetectado", laser);
         resposta.put("pulsoDetectado", pulso);
+        resposta.put("quantidadePulsos", sensor.getQuantidadePulsos());
         resposta.put("estadoEsteira", esteira.getEstado().name());
         resposta.put("nivelRisco", nivelRisco.name());
+        if (modoHw201) {
+            resposta.put("objetoDetectado", objetoPresenteHw201);
+        }
         if (temMpu || sensor.isMpu6050()) {
             resposta.put("sensorOk", sensorOkMpu);
             resposta.put("vibracaoRmsG", sensor.getVibracaoRms());
@@ -471,6 +524,30 @@ public class SensorService {
                 mensagem = String.format("ATENÇÃO: Vibração elevada no MPU-6050 %s da esteira '%s' (VibRMS: %.3fg | Giro: %.1f°/s | Índice: %.1f%%).",
                         sensor.getModelo(), sensor.getEsteira().getNome(), vib, giro, leitura);
             }
+
+            alertaRepository.save(new Alerta(mensagem, agora, nivel, sensor.getEsteira()));
+            ultimoAlertaPorSensor.put(sId, agora);
+            ultimoNivelPorSensor.put(sId, nivel);
+        }
+    }
+
+    private void verificarEDispararAlertaHw201(Sensor sensor, NivelRisco nivel, boolean objetoObstruindo) {
+        if (sensor.getEsteira() == null || sensor.getId() == null) return;
+
+        Long sId = sensor.getId();
+        NivelRisco nivelAnterior = ultimoNivelPorSensor.get(sId);
+        LocalDateTime ultimoAlerta = ultimoAlertaPorSensor.get(sId);
+        LocalDateTime agora = LocalDateTime.now();
+
+        boolean mudouNivel = (nivelAnterior == null || nivelAnterior != nivel);
+        boolean tempoExpirou = (ultimoAlerta == null || Duration.between(ultimoAlerta, agora).toMinutes() >= 15);
+
+        if (mudouNivel || tempoExpirou) {
+            String mensagem = objetoObstruindo
+                    ? String.format("ATENÇÃO: Objeto parado/obstrução detectada em frente ao sensor IR HW-201 %s na esteira '%s'.",
+                            sensor.getModelo(), sensor.getEsteira().getNome())
+                    : String.format("Sensor IR HW-201 %s na esteira '%s' em nível de %s.",
+                            sensor.getModelo(), sensor.getEsteira().getNome(), nivel.name());
 
             alertaRepository.save(new Alerta(mensagem, agora, nivel, sensor.getEsteira()));
             ultimoAlertaPorSensor.put(sId, agora);

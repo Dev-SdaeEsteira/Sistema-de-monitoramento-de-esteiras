@@ -197,6 +197,11 @@ public class LeituraHistorico {
         return vibracaoRms != null || aceleracaoX != null || velocidadeAngular != null;
     }
 
+    @JsonProperty("sensorHw201")
+    public boolean isSensorHw201() {
+        return sensor != null && sensor.isHw201();
+    }
+
     @JsonProperty("sensorId")
     public Long getSensorId() {
         return sensor != null ? sensor.getId() : null;

@@ -208,7 +208,7 @@
     <div class="page-header">
         <div>
             <div class="page-title">Sensores de Monitoramento</div>
-            <div class="page-sub" th:text="${totalSensores} + ' dispositivo(s) monitorado(s) · ESP32 / Arduino (MPU-6050 &amp; Laser + LDR)'">0 dispositivo(s) monitorado(s) · ESP32 / Arduino</div>
+            <div class="page-sub" th:text="${totalSensores} + ' dispositivo(s) monitorado(s) · ESP32 / Arduino (HW-201 IR, MPU-6050 &amp; Laser + LDR)'">0 dispositivo(s) monitorado(s) · ESP32 / Arduino</div>
         </div>
         <div style="display:flex;gap:8px;">
             <a sec:authorize="hasAnyRole('ENGENHEIRO','ADMINISTRADOR')" href="/sensores/novo" class="btn btn-blue">+ Novo Sensor</a>
@@ -315,11 +315,21 @@
                           th:text="${s.velocidadeAngular != null} ? ${#numbers.formatDecimal(s.velocidadeAngular, 1, 1)} + ' °/s' : '0.0 °/s'">0.0 °/s</span>
                     <span class="sc-ml">Giroscópio</span>
                 </div>
-                <div class="sc-m" th:unless="${s.mpu6050}">
+                <div class="sc-m" th:if="${s.hw201}">
+                    <span class="sc-mv"
+                          th:style="${s.ultimoContato == null and s.ultimaLeitura == null} ? 'color:#64748B' : (${s.laserDetectado != null and !s.laserDetectado} ? 'color:var(--blue-300)' : 'color:var(--emerald)')"
+                          th:text="${s.ultimoContato == null and s.ultimaLeitura == null} ? 'Aguardando' : (${s.laserDetectado != null and !s.laserDetectado} ? 'Peça Detectada' : 'Caminho Livre')">Caminho Livre</span>
+                    <span class="sc-ml">Estado IR</span>
+                </div>
+                <div class="sc-m" th:if="${s.hw201}">
+                    <span class="sc-mv" th:text="${s.quantidadePulsos != null ? s.quantidadePulsos : 0}">0</span>
+                    <span class="sc-ml">Peças / Pulsos</span>
+                </div>
+                <div class="sc-m" th:unless="${s.mpu6050 or s.hw201}">
                     <span class="sc-mv" th:text="${s.nivelRisco.name()}">—</span>
                     <span class="sc-ml">Nível</span>
                 </div>
-                <div class="sc-m" th:unless="${s.mpu6050}">
+                <div class="sc-m" th:unless="${s.mpu6050 or s.hw201}">
                     <span class="sc-mv" th:text="'ID #' + ${s.id}">—</span>
                     <span class="sc-ml">Código</span>
                 </div>
@@ -375,6 +385,7 @@
                 <div class="spec-row"><span class="spec-key">Método</span><span class="spec-val good">HTTP POST</span></div>
                 <div class="spec-row"><span class="spec-key">Endpoint</span><span class="spec-val">/api/sensores/{id}/leitura</span></div>
                 <div class="spec-row"><span class="spec-key">Autenticação</span><span class="spec-val good">Cabeçalho X-API-Key</span></div>
+                <div class="spec-row"><span class="spec-key">Payload HW-201 IR</span><span class="spec-val">{ "objetoDetectado": true, "pulsoDetectado": true, "pulsosNaJanela": 1 }</span></div>
                 <div class="spec-row"><span class="spec-key">Payload MPU-6050</span><span class="spec-val">{ "vibracaoRmsG": 0.14, "gyroPicoDps": 12.5, "ax": 0.01, "ay": -0.02, "az": 1.00, "pulsoDetectado": true }</span></div>
                 <div class="spec-row"><span class="spec-key">Payload Laser + LDR</span><span class="spec-val">{ "valorLdr": 1840, "laserDetectado": true, "pulsoDetectado": true }</span></div>
             </div>

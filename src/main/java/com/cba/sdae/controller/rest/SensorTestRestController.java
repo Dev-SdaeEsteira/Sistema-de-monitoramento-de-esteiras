@@ -77,15 +77,27 @@ public class SensorTestRestController {
                 payload.containsKey("sensorOk") ? parseBoolean(payload.get("sensorOk")) : null
         );
 
-        Integer valorLdr = payload.containsKey("valorLdr") ? parseInteger(payload.get("valorLdr")) : (mpu.temDados() ? null : 1800);
-        Boolean laserDetectado = payload.containsKey("laserDetectado") ? parseBoolean(payload.get("laserDetectado")) : true;
+        Boolean objetoDetectado = payload.containsKey("objetoDetectado")
+                ? parseBoolean(payload.get("objetoDetectado"))
+                : (payload.containsKey("obstaculoDetectado") ? parseBoolean(payload.get("obstaculoDetectado")) : null);
+        Integer pulsosNaJanela = payload.containsKey("pulsosNaJanela")
+                ? parseInteger(payload.get("pulsosNaJanela"))
+                : null;
+
+        Integer valorLdr = payload.containsKey("valorLdr")
+                ? parseInteger(payload.get("valorLdr"))
+                : ((mpu.temDados() || objetoDetectado != null) ? null : 1800);
+        Boolean laserDetectado = payload.containsKey("laserDetectado")
+                ? parseBoolean(payload.get("laserDetectado"))
+                : (objetoDetectado != null ? !objetoDetectado : true);
         Boolean pulsoDetectado = payload.containsKey("pulsoDetectado")
                 ? parseBoolean(payload.get("pulsoDetectado"))
                 : (payload.containsKey("movimentoDetectado") ? parseBoolean(payload.get("movimentoDetectado")) : (mpu.temDados() ? null : true));
         Double valorLegado = payload.containsKey("valor") ? parseDouble(payload.get("valor")) : null;
 
         Map<String, Object> resultado = sensorService.processarTelemetria(
-                id, valorLdr, laserDetectado, pulsoDetectado, LocalDateTime.now(), valorLegado, mpu.temDados() ? mpu : null);
+                id, valorLdr, laserDetectado, pulsoDetectado, LocalDateTime.now(), valorLegado,
+                mpu.temDados() ? mpu : null, objetoDetectado, pulsosNaJanela);
 
         return ResponseEntity.ok(resultado);
     }
@@ -121,6 +133,10 @@ public class SensorTestRestController {
                             0.02, -0.01, 1.00, 1.2, -0.8, 14.2, 0.145, 0.210, 14.2, true);
                     return ResponseEntity.ok(sensorService.processarTelemetria(
                             sensorId, null, true, true, agora, null, mpu));
+                }
+                if (sensor.isHw201()) {
+                    return ResponseEntity.ok(sensorService.processarTelemetria(
+                            sensorId, 100, false, true, agora, null, null, true, 1));
                 }
                 // Simula sensor óptico enviando pulsos válidos
                 return ResponseEntity.ok(sensorService.processarTelemetria(
@@ -212,9 +228,13 @@ public class SensorTestRestController {
                 return ResponseEntity.ok(sensorService.processarTelemetria(
                         sensorId, null, true, true, agora, null, mpuAlta));
             }
+            case "IR_OBSTRUCTION" -> {
+                return ResponseEntity.ok(sensorService.processarTelemetria(
+                        sensorId, 100, false, false, agora, null, null, true, 0));
+            }
             default -> {
                 return ResponseEntity.badRequest().body(Map.of(
-                        "erro", "Comando desconhecido: " + comando + ". Comandos permitidos: START, STOP, OFFLINE, ONLINE, LASER_LOST, MPU_FAULT, HIGH_VIBRATION."
+                        "erro", "Comando desconhecido: " + comando + ". Comandos permitidos: START, STOP, OFFLINE, ONLINE, LASER_LOST, MPU_FAULT, HIGH_VIBRATION, IR_OBSTRUCTION."
                 ));
             }
         }
