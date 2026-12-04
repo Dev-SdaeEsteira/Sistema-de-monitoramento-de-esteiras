@@ -83,17 +83,19 @@ public class CadastroController {
 
         try {
             Funcionario f = new Funcionario();
-            String nomeCompleto = (sobrenome != null && !sobrenome.isBlank())
-                    ? nome + " " + sobrenome : nome;
+            String nomeLimpo = nome != null ? nome.trim() : "";
+            String sobrenomeLimpo = sobrenome != null ? sobrenome.trim() : "";
+            String nomeCompleto = !sobrenomeLimpo.isBlank()
+                    ? nomeLimpo + " " + sobrenomeLimpo : nomeLimpo;
 
             f.setNome(nomeCompleto);
             f.setEmail(email);
             f.setMatricula(matricula.toUpperCase());
             // Papel de acesso fixo — nunca aceito do cliente no autocadastro.
             f.setNivelAcesso("OPERADOR");
-            f.setCargo(cargo.toUpperCase());
-            f.setTurno(turno);
-            f.setDepartamento(departamento != null ? departamento : "Geral");
+            f.setCargo(cargo != null ? cargo.trim().toUpperCase() : "OPERADOR");
+            f.setTurno(turno != null ? turno.trim().toUpperCase() : "MANHA");
+            f.setDepartamento((departamento != null && !departamento.isBlank()) ? departamento.trim() : "Geral");
             // CORRIGIDO (S2): senha gravada com BCrypt.
             f.setSenha(passwordEncoder.encode(senha));
 

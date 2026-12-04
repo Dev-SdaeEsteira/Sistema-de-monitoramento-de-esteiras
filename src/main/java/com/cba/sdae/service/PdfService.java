@@ -201,7 +201,7 @@ public class PdfService {
                             ? "Aguardando"
                             : (Boolean.TRUE.equals(s.getLaserDetectado()) ? "Livre" : "Peça Detectada");
                     telemetria = String.format("IR: %s | Peças: %d\nÍndice: %.1f%%",
-                            estadoIr, s.getQuantidadePulsos(), leituraPct);
+                            estadoIr, s.getQuantidadePulsos() != null ? s.getQuantidadePulsos() : 0L, leituraPct);
                 } else {
                     int ldr = s.getUltimoValorLdr() != null ? s.getUltimoValorLdr() : 0;
                     String feixe = Boolean.TRUE.equals(s.getLaserDetectado()) ? "OK" : "Interrompido";
