@@ -125,7 +125,8 @@
 
     <!-- Mensagens de feedback -->
     <div th:if="${param.sucesso}" class="success-msg">✓ Operação realizada com sucesso!</div>
-    <div th:if="${param.erro}"    class="error-msg">⚠ Erro ao salvar. Verifique os dados.</div>
+    <div th:if="${param.erro != null or erroMsg != null}" class="error-msg"
+         th:text="${erroMsg != null ? '⚠ ' + erroMsg : '⚠ Não foi possível concluir a operação. Verifique os dados.'}">⚠ Não foi possível concluir a operação.</div>
 
     <!-- KPI BAR — dados reais do controller -->
     <div class="kpi-bar">

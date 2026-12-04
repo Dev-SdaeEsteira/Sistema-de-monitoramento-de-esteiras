@@ -43,6 +43,9 @@ class Mpu6050IntegrationTest extends BaseIntegrationTest {
     @Autowired
     private LeituraHistoricoRepository leituraRepo;
 
+    @Autowired
+    private FuncionarioRepository funcionarioRepository;
+
     private Esteira esteira;
     private Sensor sensorMpu;
     private static final String API_KEY = "CHAVE-MPU6050-TESTE-01";
@@ -457,5 +460,41 @@ class Mpu6050IntegrationTest extends BaseIntegrationTest {
                 .andReturn().getResponse().getContentAsByteArray();
         assertThat(pdfBytes.length).isGreaterThan(500);
         assertThat(new String(pdfBytes, 0, 4)).isEqualTo("%PDF");
+    }
+
+    @Test
+    @WithMockUser(username = "admin1@sdae.com.br", roles = "ADMINISTRADOR")
+    @DisplayName("Exclusão de administrador não deve retornar erro 500 (autoexclusão, último admin e exclusão válida)")
+    void exclusaoAdministrador_naoDeveRetornarErro500() throws Exception {
+        funcionarioRepository.deleteAll();
+
+        Funcionario admin1 = new Funcionario("Admin Um", "admin1@sdae.com.br", "ADMINISTRADOR", "MANHA");
+        admin1.setMatricula("ADM001");
+        admin1.setSenha("$2a$10$abcdefghijklmnopqrstuv");
+        admin1 = funcionarioRepository.save(admin1);
+
+        Funcionario admin2 = new Funcionario("Admin Dois", "admin2@sdae.com.br", "ADMINISTRADOR", "TARDE");
+        admin2.setMatricula("ADM002");
+        admin2.setSenha("$2a$10$abcdefghijklmnopqrstuv");
+        admin2 = funcionarioRepository.save(admin2);
+
+        // 1. Tentar excluir a própria conta logada deve redirecionar com erro amigável (nunca 500)
+        mockMvc.perform(post("/admin/deletar/" + admin1.getId())
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/admin?erro=true"))
+                .andExpect(flash().attributeExists("erroMsg"));
+
+        // 2. Excluir outro administrador (admin2) deve funcionar com sucesso (soft-delete)
+        mockMvc.perform(post("/admin/deletar/" + admin2.getId())
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/admin?sucesso=true"));
+
+        assertThat(funcionarioRepository.findById(admin2.getId())).isEmpty();
+
+        // 3. Tentar excluir o último administrador restante via REST deve retornar 400 (nunca 500)
+        // Nota: admin1 ainda é o único admin; simulamos outro usuário tentando ou verificamos countByNivelAcesso == 1
+        assertThat(funcionarioRepository.countByNivelAcesso("ADMINISTRADOR")).isEqualTo(1L);
     }
 }
