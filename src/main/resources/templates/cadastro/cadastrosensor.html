@@ -63,7 +63,7 @@
     <div class="page-header">
         <div>
             <div class="page-title">Cadastrar Novo Sensor</div>
-            <div class="page-sub">Vincule o sensor infravermelho HW-201 (ESP32) a uma esteira</div>
+            <div class="page-sub">Vincule o sensor infravermelho HW-201 (Arduino Uno) a uma esteira</div>
         </div>
         <a href="/sensores" class="btn btn-ghost">← Voltar</a>
     </div>
@@ -87,7 +87,7 @@
                     <div class="form-group">
                         <label class="form-label" for="modelo">Modelo do Sensor <span>*</span></label>
                         <input type="text" class="form-input" id="modelo" th:field="*{modelo}"
-                               placeholder="Ex.: ESP32-HW201-01" required>
+                               placeholder="Ex.: ARDUINO-HW201-01" required>
                     </div>
 
                     <div class="form-group">
@@ -110,7 +110,7 @@
                     <div class="form-group full">
                         <label class="form-label" for="descricao">Descrição / Local de Montagem</label>
                         <input type="text" class="form-input" id="descricao" th:field="*{descricao}" maxlength="255"
-                               placeholder="Ex.: Lateral da esteira principal (ESP32 GPIO 18 — detecção de peças)">
+                               placeholder="Ex.: Lateral da esteira principal (Arduino Uno Pino D2 — detecção de peças)">
                     </div>
 
                 </div>

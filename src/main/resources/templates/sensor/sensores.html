@@ -208,7 +208,7 @@
     <div class="page-header">
         <div>
             <div class="page-title">Sensores de Monitoramento</div>
-            <div class="page-sub" th:text="${totalSensores} + ' dispositivo(s) monitorado(s) · ESP32 · HW-201 (Infravermelho IR)'">0 dispositivo(s) monitorado(s) · ESP32 · HW-201</div>
+            <div class="page-sub" th:text="${totalSensores} + ' dispositivo(s) monitorado(s) · Arduino Uno · HW-201 (Infravermelho IR)'">0 dispositivo(s) monitorado(s) · Arduino Uno · HW-201</div>
         </div>
         <div style="display:flex;gap:8px;">
             <a sec:authorize="hasAnyRole('ENGENHEIRO','ADMINISTRADOR')" href="/sensores/novo" class="btn btn-blue">+ Novo Sensor</a>
@@ -375,11 +375,11 @@
         </div>
 
     </div><!-- /sensor-grid -->
-    <!-- COMO FUNCIONA A INTEGRAÇÃO — reflete o fluxo real ESP32/Arduino → API (Wi-Fi ou USB) -->
+    <!-- COMO FUNCIONA A INTEGRAÇÃO — fluxo Arduino Uno + HW-201 → Ponte USB → API -->
     <div class="spec-section">
         <div class="card-head">
             <div class="card-title">Como o Sensor se Conecta</div>
-            <span class="card-sub">Integração via Wi-Fi (ESP32) ou USB Serial (Ponte Python) + X-API-Key</span>
+            <span class="card-sub">Integração Arduino Uno via USB Serial (Ponte Python) + X-API-Key</span>
         </div>
         <div class="spec-grid">
             <div class="spec-col">
@@ -388,13 +388,13 @@
                 <div class="spec-row"><span class="spec-key">Endpoint</span><span class="spec-val">/api/sensores/{id}/leitura</span></div>
                 <div class="spec-row"><span class="spec-key">Autenticação</span><span class="spec-val good">Cabeçalho X-API-Key</span></div>
                 <div class="spec-row"><span class="spec-key">Payload HW-201 IR</span><span class="spec-val">{ "objetoDetectado": true, "pulsoDetectado": true, "pulsosNaJanela": 1 }</span></div>
-                <div class="spec-row"><span class="spec-key">Ligação ESP32</span><span class="spec-val">VCC → 3V3 · GND → GND · OUT → GPIO 18</span></div>
+                <div class="spec-row"><span class="spec-key">Ligação Arduino Uno</span><span class="spec-val">VCC → 5V · GND → GND · OUT → Pino D2</span></div>
             </div>
             <div class="spec-col">
-                <div class="spec-col-title">Onde Encontrar a Chave e Modos</div>
+                <div class="spec-col-title">Onde Encontrar a Chave e Conexão</div>
                 <div class="spec-row"><span class="spec-key">Chave de API</span><span class="spec-val good">Gerada ao salvar o sensor</span></div>
                 <div class="spec-row"><span class="spec-key">Visível em</span><span class="spec-val">Tela de edição do sensor</span></div>
-                <div class="spec-row"><span class="spec-key">Modos suportados</span><span class="spec-val good">Wi-Fi direto (ESP32) ou USB Serial</span></div>
+                <div class="spec-row"><span class="spec-key">Hardware</span><span class="spec-val good">Arduino Uno + HW-201 (USB Serial)</span></div>
                 <div class="spec-row"><span class="spec-key">Status de conexão</span><span class="spec-val good">Atualizado a cada leitura recebida</span></div>
                 <div class="spec-row"><span class="spec-key">Considerado offline após</span><span class="spec-val">15s sem leitura</span></div>
             </div>
