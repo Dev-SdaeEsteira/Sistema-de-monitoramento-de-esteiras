@@ -250,7 +250,7 @@ function atualizarAnimacaoPrincipal(esteiras) {
     const eIr = esteiras.find(e => e.sensorHw201 && e.sensorConectado) || esteiras.find(e => e.sensorHw201) || principal;
     const estadoIr = eIr.sensorNuncaConectou ? 'Aguardando' : (eIr.sensorObjetoDetectado ? 'Peça Detectada' : 'Caminho Livre');
     if (title) title.textContent = 'Monitoramento Físico: HW-201 (Infravermelho IR)';
-    if (hwPin) hwPin.textContent = 'ESP32 GPIO 18 / Arduino D2 (HW-201 IR)';
+    if (hwPin) hwPin.textContent = 'Arduino Uno · Pino D2 (HW-201 IR)';
     if (beam) beam.textContent = `HW-201 IR: ${estadoIr} | Peças: ${eIr.sensorPulsos ?? 0}`;
     if (modeTx) modeTx.textContent = 'Modo: Detecção de Passagem IR';
   } else if (usaMpu) {

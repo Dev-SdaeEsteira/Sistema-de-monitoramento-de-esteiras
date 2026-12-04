@@ -6,14 +6,14 @@
 ![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5.16-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)
 ![Spring Security](https://img.shields.io/badge/Spring_Security-6.5-6DB33F?style=for-the-badge&logo=springsecurity&logoColor=white)
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?style=for-the-badge&logo=mysql&logoColor=white)
-![ESP32](https://img.shields.io/badge/ESP32-WROOM--32-E7352C?style=for-the-badge&logo=espressif&logoColor=white)
+![Arduino Uno](https://img.shields.io/badge/Arduino_Uno-00979D?style=for-the-badge&logo=arduino&logoColor=white)
 ![HW-201](https://img.shields.io/badge/Sensor-HW--201_IR-059669?style=for-the-badge)
 ![Thymeleaf](https://img.shields.io/badge/Thymeleaf-3.1-005F0F?style=for-the-badge&logo=thymeleaf&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)
-![Status](https://img.shields.io/badge/Build-48%2F48_Passando-10B981?style=for-the-badge)
+![Status](https://img.shields.io/badge/Build-49%2F49_Passando-10B981?style=for-the-badge)
 
 <p align="center">
-  <strong>Solução ciberfísica integrada para monitoramento contínuo, contagem de peças em tempo real com sensor infravermelho HW-201 e detecção automática de paradas e obstruções em esteiras transportadoras industriais.</strong>
+  <strong>Solução ciberfísica integrada para monitoramento contínuo, contagem de peças em tempo real com sensor infravermelho HW-201 no Arduino Uno e detecção automática de paradas e obstruções em esteiras transportadoras industriais.</strong>
 </p>
 
 </div>
@@ -23,7 +23,7 @@
 ## 📋 Sumário
 1. [Visão Geral & Contexto Industrial](#-visão-geral--contexto-industrial)
 2. [Arquitetura da Solução](#-arquitetura-da-solução)
-3. [Especificação do Hardware & IoT (HW-201)](#-especificação-do-hardware--iot-hw-201)
+3. [Especificação do Hardware & IoT (Arduino Uno + HW-201)](#-especificação-do-hardware--iot-arduino-uno--hw-201)
 4. [Pilares de Engenharia de Software](#-pilares-de-engenharia-de-software)
 5. [Modelagem de Dados (ERD)](#-modelagem-de-dados-erd)
 6. [Catálogo de Endpoints REST & Rotas](#-catálogo-de-endpoints-rest--rotas)
@@ -39,8 +39,8 @@
 No setor de mineração e metalurgia (em especial no transporte contínuo de **bauxita**), as esteiras transportadoras são ativos críticos. Paradas não planejadas, obstrução do fluxo de material ou perda de comunicação geram custos elevados de manutenção e riscos operacionais.
 
 O **SDAE** resolve esse problema unindo:
-* **Chão de Fábrica (ESP32 + Sensor Infravermelho HW-201):** Monitora a passagem contínua de peças pela esteira com envio de baixa latência (`1 s` de heartbeat ou disparo imediato em `300 ms` ao detectar passagem), contabilizando peças em tempo real e distinguindo passagem normal de obstrução contínua (`IR_OBSTRUCTION`) sem gerar falsos alertas.
-* **Autenticação e Transporte Seguro:** Envio de telemetria via **Wi-Fi (HTTP POST)** ou **Ponte USB Serial** autenticado por chave exclusiva por sensor (`X-API-Key` UUID com validação em tempo constante `MessageDigest.isEqual`) e opção de rotação de chave pela interface.
+* **Chão de Fábrica (Arduino Uno + Sensor Infravermelho HW-201):** Monitora a passagem contínua de peças pela esteira com envio de baixa latência (`1 s` de heartbeat ou disparo imediato em `300 ms` ao detectar passagem), contabilizando peças em tempo real e distinguindo passagem normal de obstrução contínua (`IR_OBSTRUCTION`) sem gerar falsos alertas.
+* **Autenticação e Transporte Seguro:** Envio de telemetria via **Ponte USB Serial** (`sdae_usb_bridge.py`) autenticada por chave exclusiva por sensor (`X-API-Key` UUID com validação em tempo constante `MessageDigest.isEqual`) e opção de rotação de chave pela interface.
 * **Servidor Central (Back-end):** Aplicação em **Spring Boot 3.5 (Java 21)** com arquitetura em camadas, watchdog automático (`@Scheduled` a cada 2 s), controle de acesso por papéis (**RBAC**) e trilha de auditoria persistida em MySQL.
 * **Supervisório Operacional (Front-end):** Dashboard em tempo real atualizado via polling a cada **1 segundo**, animação da esteira, contador de peças, gráfico histórico em degrau de detecções IR (com **Chart.js** embarcado localmente para operar offline) e exportação de relatórios em **PDF**.
 
@@ -48,17 +48,17 @@ O **SDAE** resolve esse problema unindo:
 
 ## 🏗 Arquitetura da Solução
 
-O sistema adota uma arquitetura em camadas orientada a serviços (MVC + REST), desacoplando a ingestão de telemetria do nó IoT (ESP32 + HW-201) das interfaces de visualização corporativa:
+O sistema adota uma arquitetura em camadas orientada a serviços (MVC + REST), desacoplando a ingestão de telemetria do nó IoT (Arduino Uno + HW-201) das interfaces de visualização corporativa:
 
 ```mermaid
 flowchart TD
     subgraph IoT_Hardware ["Chão de Fábrica / Nó IoT"]
-        ESP32["Microcontrolador ESP32-WROOM-32"]
+        Arduino["Microcontrolador Arduino Uno"]
         HW201["Sensor Infravermelho HW-201\n(Obstáculo / Passagem de Peças)"]
         UsbBridge["Ponte USB Serial\n(sdae_usb_bridge.py)"]
 
-        HW201 -->|"Sinal Digital OUT → GPIO 18 (LOW = Peça)"| ESP32
-        ESP32 -.->|"Modo USB opcional (SDAE_JSON)"| UsbBridge
+        HW201 -->|"Sinal Digital OUT → Pino D2 (LOW = Peça)"| Arduino
+        Arduino -->|"USB Serial (SDAE_JSON)"| UsbBridge
     end
 
     subgraph Network_Protocol ["Camada de Transporte"]
@@ -88,7 +88,6 @@ flowchart TD
         AdminPanel["Gestão de Funcionários (/admin)"]
     end
 
-    ESP32 -->|"Modo Wi-Fi"| HTTP_POST
     UsbBridge --> HTTP_POST
     HTTP_POST --> Security
     Security --> RestControllers
@@ -110,23 +109,23 @@ flowchart TD
 
 ---
 
-## 🔌 Especificação do Hardware & IoT (HW-201)
+## 🔌 Especificação do Hardware & IoT (Arduino Uno + HW-201)
 
-O nó de sensoriamento utiliza um **ESP32** conectado ao módulo **HW-201** (sensor infravermelho refletivo de obstáculos/peças), com firmware pronto em [`esp32/sdae_hw201_esteira/sdae_hw201_esteira.ino`](esp32/sdae_hw201_esteira/sdae_hw201_esteira.ino):
+O nó de sensoriamento utiliza um **Arduino Uno** conectado ao módulo **HW-201** (sensor infravermelho refletivo de obstáculos/peças), com firmware pronto em [`esp32/sdae_hw201_esteira/sdae_hw201_esteira.ino`](esp32/sdae_hw201_esteira/sdae_hw201_esteira.ino):
 
-| Componente | Função no Sistema | Ligação no ESP32 | Especificação Técnica |
+| Componente | Função no Sistema | Ligação no Arduino Uno | Especificação Técnica |
 |---|---|---|---|
-| **ESP32-WROOM-32** | Leitura do HW-201, debounce e envio Wi-Fi ou USB | — | Dual Core 240 MHz, Wi-Fi 802.11 b/g/n |
-| **Sensor Infravermelho HW-201** | Detecção de passagem de peças e obstrução na esteira | `VCC → 3V3`, `GND → GND`, `OUT → GPIO 18` | Saída digital ativa em `LOW` (alcance ajustável via trimpot: `2–30 cm`) |
-| **Ponte USB Serial (opcional)** | Encaminhamento de telemetria via USB caso não haja Wi-Fi | Cabo USB no PC | [`esp32/ponte_usb/sdae_usb_bridge.py`](esp32/ponte_usb/sdae_usb_bridge.py) |
+| **Arduino Uno** | Leitura do HW-201, debounce e envio via USB Serial | Cabo USB no PC | ATmega328P 16 MHz, 115200 bps Serial |
+| **Sensor Infravermelho HW-201** | Detecção de passagem de peças e obstrução na esteira | `VCC → 5V`, `GND → GND`, `OUT → Pino D2` | Saída digital ativa em `LOW` (alcance ajustável via trimpot: `2–30 cm`) |
+| **Ponte USB Serial** | Encaminhamento de telemetria USB do Arduino Uno para a API | Executa no PC | [`esp32/ponte_usb/sdae_usb_bridge.py`](esp32/ponte_usb/sdae_usb_bridge.py) |
 
-### Algoritmo de Borda do HW-201 no ESP32
-1. **Leitura e Debounce:** Monitora continuamente o pino digital `GPIO 18` (`LOW` = peça/obstáculo em frente ao sensor, `HIGH` = caminho livre) com debounce de **`100 ms`** para evitar contagens duplicadas por ruído ou vibração.
+### Algoritmo de Borda do HW-201 no Arduino Uno
+1. **Leitura e Debounce:** Monitora continuamente o pino digital `Pino D2` (`LOW` = peça/obstáculo em frente ao sensor, `HIGH` = caminho livre) com debounce de **`100 ms`** para evitar contagens duplicadas por ruído ou vibração.
 2. **Envio de Baixa Latência:** Envia telemetria (`objetoDetectado`, `pulsoDetectado`, `pulsosNaJanela`) a cada **`1 segundo`** — ou imediatamente após **`300 ms`** assim que uma peça passa na frente do sensor.
 3. **Passagem Normal vs. Obstrução:**
    * **Passagem de peça (`pulsoDetectado = true`):** coloca a esteira em **`RUNNING`**, mantém o risco **`NORMAL`** (sem falsos alertas) e soma `pulsosNaJanela` ao contador total de peças.
    * **Obstrução contínua (`objetoDetectado = true` e `pulsoDetectado = false`):** indica objeto parado bloqueando o sensor IR → eleva o nível para **`ATENÇÃO`**, registra evento **`IR_OBSTRUCTION`** e dispara alerta dedicado.
-4. **Watchdog de Parada e Offline:** Se nenhuma peça for detectada por **`15 segundos`** (`stopTimeoutSeconds`), a esteira transita para **`STOPPED`** com alerta crítico; se o ESP32 parar de enviar heartbeats por **`> 15 segundos`** (`offlineTimeoutSeconds`), a esteira vai para **`OFFLINE`**.
+4. **Watchdog de Parada e Offline:** Se nenhuma peça for detectada por **`15 segundos`** (`stopTimeoutSeconds`), a esteira transita para **`STOPPED`** com alerta crítico; se o Arduino Uno parar de enviar heartbeats por **`> 15 segundos`** (`offlineTimeoutSeconds`), a esteira vai para **`OFFLINE`**.
 
 ---
 
@@ -136,7 +135,7 @@ O nó de sensoriamento utiliza um **ESP32** conectado ao módulo **HW-201** (sen
 O serviço agendado [`EsteiraMonitorService`](src/main/java/com/cba/sdae/service/EsteiraMonitorService.java) roda a cada **2 segundos** no servidor:
 * **RUNNING (🟢 Funcionando):** Recebendo detecções de peças do HW-201 dentro do `stopTimeoutSeconds` (padrão: **15 segundos**).
 * **STOPPED (🔴 Parada):** Sem novas detecções por `>= stopTimeoutSeconds` ou esteira desativada. Registra evento `STOP` com duração e gera alerta crítico.
-* **OFFLINE (⚫ Sem Comunicação):** Sem heartbeat HTTP do ESP32 por `> offlineTimeoutSeconds` (padrão: **15 segundos**). Registra evento `OFFLINE` e alerta crítico.
+* **OFFLINE (⚫ Sem Comunicação):** Sem heartbeat HTTP do Arduino Uno por `> offlineTimeoutSeconds` (padrão: **15 segundos**). Registra evento `OFFLINE` e alerta crítico.
 * **MAINTENANCE (🟡 Manutenção):** Modo manual acionado por **Engenheiro** ou **Administrador**, pausando alarmes automáticos durante intervenções físicas.
 
 ### 2. Segurança em Profundidade (OWASP & Spring Security 6.5)
@@ -335,7 +334,7 @@ docker build -t sdae-app .
 docker run -p 8080:8080 -e SPRING_DATASOURCE_URL="jdbc:mysql://host.docker.internal:3306/sdae" sdae-app
 ```
 
-#### Opção C — Conectar o ESP32 + HW-201 via Cabo USB (sem Wi-Fi)
+#### Opção C — Conectar o Arduino Uno + HW-201 via Cabo USB (sem Wi-Fi)
 ```bash
 python3 esp32/ponte_usb/sdae_usb_bridge.py --port COM3 --sensor-id 8 --api-key SUA_API_KEY
 ```
@@ -364,7 +363,7 @@ A partir do painel `/admin` (logado como Administrador), cadastre os demais usu�
 Para apresentar o projeto em menos de 10 minutos com dados reais no MySQL:
 
 1. **Apresentação Geral (Landing Page):**
-   * Abra [http://localhost:8080/welcome](http://localhost:8080/welcome) e apresente o contexto industrial e a arquitetura **ESP32 + HW-201 + Spring Boot**.
+   * Abra [http://localhost:8080/welcome](http://localhost:8080/welcome) e apresente o contexto industrial e a arquitetura **Arduino Uno + HW-201 + Spring Boot**.
 2. **Acesso Inicial & Cadastro Real (Administrador):**
    * Entre com `admin@sdae.com.br` / `admin123`.
    * Em `/esteiras/nova`, cadastre a esteira (ex.: `Esteira Principal 01` — `Setor A`) e ajuste os timeouts de parada/offline.
@@ -373,7 +372,7 @@ Para apresentar o projeto em menos de 10 minutos com dados reais no MySQL:
 3. **Demonstração de Controle de Acesso (RBAC):**
    * Faça logout e entre com o usuário **Operador**: mostre que o menu "Administração" e os botões `+ Nova Esteira`, `Editar`, `Excluir` e `Manutenção` ficam ocultos.
    * Retorne para o **Administrador** (ou **Engenheiro**) para o restante da demonstração.
-4. **Telemetria em Tempo Real (ESP32 + HW-201 físico ou cURL):**
+4. **Telemetria em Tempo Real (Arduino Uno + HW-201 físico ou cURL):**
    * Abra `/dashboard` (atualização automática a cada **1 s**).
    * Passe peças em frente ao sensor **HW-201** — ou simule via `curl` com o ID e a `X-API-Key` do sensor cadastrado:
      ```bash

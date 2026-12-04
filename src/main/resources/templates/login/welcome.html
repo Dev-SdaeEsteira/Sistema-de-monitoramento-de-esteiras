@@ -618,7 +618,7 @@
         </h1>
 
         <p class="hero-sub">
-            Sensor infravermelho HW-201 integrado ao ESP32 monitora a passagem de peças na esteira continuamente.
+            Sensor infravermelho HW-201 integrado ao Arduino Uno monitora a passagem de peças na esteira continuamente.
             Qualquer parada ou obstrução dispara alertas automáticos em tempo real,
             preservando a operação e eliminando perdas.
         </p>
@@ -706,7 +706,7 @@
                         <div class="s-pip"></div>
                         <div class="s-pip"></div>
                         <div class="s-pip"></div>
-                        <span class="s-label" style="margin-left:4px">SENSOR HW-201 · INFRAVERMELHO IR (ESP32)</span>
+                        <span class="s-label" style="margin-left:4px">SENSOR HW-201 · INFRAVERMELHO IR (Arduino Uno)</span>
                     </div>
                 </div>
 
@@ -715,7 +715,7 @@
                     <div class="metric">
                         <div class="m-label">Sensor IR</div>
                         <div class="m-val blue">HW-201</div>
-                        <div class="m-change">GPIO 18 · Ativo</div>
+                        <div class="m-change">Pino D2 · Ativo</div>
                     </div>
                     <div class="metric">
                         <div class="m-label">Peças</div>
@@ -751,15 +751,15 @@
 <!-- ══ TICKER ══ -->
 <div class="ticker">
     <div class="ticker-track" id="ticker-inner">
-        <div class="t-item"><span class="t-key">SENSOR_IR</span><span class="t-val">ESP32 + HW-201</span><span class="t-ok">● ONLINE</span></div>
+        <div class="t-item"><span class="t-key">SENSOR_IR</span><span class="t-val">Arduino Uno + HW-201</span><span class="t-ok">● ONLINE</span></div>
         <div class="t-item t-sep">·</div>
         <div class="t-item"><span class="t-key">ESTADO_IR</span><span class="t-val">PASSAGEM ATIVA</span><span class="t-ok">● NORMAL</span></div>
         <div class="t-item t-sep">·</div>
-        <div class="t-item"><span class="t-key">PINO_ESP32</span><span class="t-val">GPIO 18</span></div>
+        <div class="t-item"><span class="t-key">PINO_ARDUINO</span><span class="t-val">Pino D2</span></div>
         <div class="t-item t-sep">·</div>
         <div class="t-item"><span class="t-key">ESTEIRA_#1</span><span class="t-ok">● RUNNING</span></div>
         <div class="t-item t-sep">·</div>
-        <div class="t-item"><span class="t-key">ENVIO</span><span class="t-val">WI-FI / USB</span></div>
+        <div class="t-item"><span class="t-key">ENVIO</span><span class="t-val">USB SERIAL</span></div>
         <div class="t-item t-sep">·</div>
         <div class="t-item"><span class="t-key">ATUALIZAÇÃO</span><span class="t-val">1 SEGUNDO</span></div>
         <div class="t-item t-sep">·</div>
@@ -767,15 +767,15 @@
         <div class="t-item t-sep">·</div>
         <div class="t-item"><span class="t-key">TELEMETRIA</span><span class="t-ok">● NORMAL</span></div>
         <div class="t-item t-sep">·</div>
-        <div class="t-item"><span class="t-key">SENSOR_IR</span><span class="t-val">ESP32 + HW-201</span><span class="t-ok">● ONLINE</span></div>
+        <div class="t-item"><span class="t-key">SENSOR_IR</span><span class="t-val">Arduino Uno + HW-201</span><span class="t-ok">● ONLINE</span></div>
         <div class="t-item t-sep">·</div>
         <div class="t-item"><span class="t-key">ESTADO_IR</span><span class="t-val">PASSAGEM ATIVA</span><span class="t-ok">● NORMAL</span></div>
         <div class="t-item t-sep">·</div>
-        <div class="t-item"><span class="t-key">PINO_ESP32</span><span class="t-val">GPIO 18</span></div>
+        <div class="t-item"><span class="t-key">PINO_ARDUINO</span><span class="t-val">Pino D2</span></div>
         <div class="t-item t-sep">·</div>
         <div class="t-item"><span class="t-key">ESTEIRA_#1</span><span class="t-ok">● RUNNING</span></div>
         <div class="t-item t-sep">·</div>
-        <div class="t-item"><span class="t-key">ENVIO</span><span class="t-val">WI-FI / USB</span></div>
+        <div class="t-item"><span class="t-key">ENVIO</span><span class="t-val">USB SERIAL</span></div>
         <div class="t-item t-sep">·</div>
         <div class="t-item"><span class="t-key">ATUALIZAÇÃO</span><span class="t-val">1 SEGUNDO</span></div>
         <div class="t-item t-sep">·</div>
@@ -799,8 +799,8 @@
                 </svg>
             </div>
             <h3>Sensor IR HW-201</h3>
-            <p>O ESP32 monitora a saída digital do módulo infravermelho HW-201 (GPIO 18) com debounce de 100 ms, contabilizando peças e identificando obstruções contínuas na esteira.</p>
-            <div class="feat-mono">ESP32 · HW-201 IR · Wi-Fi ou USB</div>
+            <p>O Arduino Uno monitora a saída digital do módulo infravermelho HW-201 (Pino D2) com debounce de 100 ms, contabilizando peças e identificando obstruções contínuas na esteira.</p>
+            <div class="feat-mono">Arduino Uno · HW-201 IR · USB Serial</div>
         </div>
 
         <div class="feat-card reveal" style="transition-delay:.08s" data-tilt>
@@ -854,8 +854,8 @@
                 </svg>
             </div>
             <h3>Industrial Grade</h3>
-            <p>Projetado para ambiente industrial e de mineração: operação contínua 24/7, envio Wi-Fi ou USB e trilha auditável de todas as operações.</p>
-            <div class="feat-mono">24/7 · Wi-Fi / USB · MySQL 8</div>
+            <p>Projetado para ambiente industrial e de mineração: operação contínua 24/7, envio USB Serial e trilha auditável de todas as operações.</p>
+            <div class="feat-mono">24/7 · USB Serial · MySQL 8</div>
         </div>
     </div>
 </section>
@@ -871,8 +871,8 @@
             <div class="proc-step reveal">
                 <div class="proc-num">1</div>
                 <h4>Detecção IR</h4>
-                <p>O sensor infravermelho HW-201 detecta a passagem de peças na esteira em tempo real através do pino digital GPIO 18 do ESP32.</p>
-                <span class="proc-tag pt-cyan">HW-201 · GPIO 18</span>
+                <p>O sensor infravermelho HW-201 detecta a passagem de peças na esteira em tempo real através do pino digital Pino D2 do Arduino Uno.</p>
+                <span class="proc-tag pt-cyan">HW-201 · Pino D2</span>
             </div>
             <div class="proc-step reveal" style="transition-delay:.12s">
                 <div class="proc-num">2</div>
@@ -882,7 +882,7 @@
             </div>
             <div class="proc-step reveal" style="transition-delay:.24s">
                 <div class="proc-num">3</div>
-                <h4>Envio Wi-Fi / USB</h4>
+                <h4>Envio USB Serial</h4>
                 <p>O backend recebe telemetria em baixa latência (300 ms / 1 s) via Wi-Fi ou ponte USB com X-API-Key, detectando paradas (15 s) ou OFFLINE.</p>
                 <span class="proc-tag pt-amber">Watchdog 2s</span>
             </div>
@@ -908,7 +908,7 @@
                 <div class="stc-icon" style="background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.15)">⬤</div>
                 <div>
                     <div class="stc-label">Sensor HW-201 (IR)</div>
-                    <div class="stc-sub">ESP32 · GPIO 18 · Detecção de Peças e Obstrução</div>
+                    <div class="stc-sub">Arduino Uno · Pino D2 · Detecção de Peças e Obstrução</div>
                 </div>
                 <span class="stc-badge sb-g">ONLINE</span>
             </div>
