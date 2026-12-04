@@ -109,8 +109,12 @@ public class EsteiraController {
 
     @PostMapping("/deletar/{id}")
     public String deletar(@PathVariable Long id) {
-        esteiraService.deletar(id);
-        return "redirect:/esteiras";
+        try {
+            esteiraService.deletar(id);
+            return "redirect:/esteiras";
+        } catch (Exception e) {
+            return "redirect:/esteiras?erro=true";
+        }
     }
 
     /**

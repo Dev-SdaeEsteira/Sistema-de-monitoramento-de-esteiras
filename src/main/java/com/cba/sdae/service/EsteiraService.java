@@ -168,7 +168,7 @@ public class EsteiraService {
             for (Sensor sensor : sensoresVinculados) {
                 sensor.setExcluidoEm(agora);
                 sensor.setExcluidoPor(usuario);
-                sensorRepository.save(sensor);
+                sensorRepository.marcarComoExcluido(sensor.getId(), agora, usuario);
                 sensorService.limparCacheAlerta(sensor.getId());
                 auditoriaService.registrar("EXCLUIR", "SENSOR", sensor.getId(), usuario,
                         String.format("Excluído em cascata com a esteira '%s' (ID %d)", esteira.getNome(), id));
@@ -176,7 +176,7 @@ public class EsteiraService {
 
             esteira.setExcluidoEm(agora);
             esteira.setExcluidoPor(usuario);
-            esteiraRepository.save(esteira);
+            esteiraRepository.marcarComoExcluida(id, agora, usuario);
 
             // Registrar auditoria
             String detalhes = String.format("Nome: %s, Localização: %s, Sensores removidos: %d",

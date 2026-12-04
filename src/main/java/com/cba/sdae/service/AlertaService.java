@@ -58,6 +58,8 @@ public class AlertaService {
 
     // Deleta um alerta pelo ID
     public void deletar(Long id) {
-        alertaRepository.deleteById(id);
+        if (id != null && alertaRepository.existsById(id)) {
+            alertaRepository.deleteById(id);
+        }
     }
 }

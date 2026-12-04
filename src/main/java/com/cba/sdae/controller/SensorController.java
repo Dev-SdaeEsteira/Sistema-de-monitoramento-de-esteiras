@@ -122,8 +122,12 @@ public class SensorController {
     // <form method="post"> em vez de <a href="...">.
     @PostMapping("/deletar/{id}")
     public String deletar(@PathVariable Long id) {
-        sensorService.deletar(id);
-        return "redirect:/sensores";
+        try {
+            sensorService.deletar(id);
+            return "redirect:/sensores";
+        } catch (Exception e) {
+            return "redirect:/sensores?erro=true";
+        }
     }
 
     /**

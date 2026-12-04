@@ -29,6 +29,8 @@ public class RelatorioService {
     }
 
     public void deletar(Long id) {
-        relatorioRepository.deleteById(id);
+        if (id != null && relatorioRepository.existsById(id)) {
+            relatorioRepository.deleteById(id);
+        }
     }
 }
