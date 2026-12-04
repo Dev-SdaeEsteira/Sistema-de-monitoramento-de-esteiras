@@ -73,7 +73,7 @@
     </div>
 
     <div th:if="${param.criado}" class="success-msg">
-        Sensor cadastrado com sucesso! Copie a chave de API abaixo e configure no ESP32.
+        Sensor cadastrado com sucesso! Copie a chave de API abaixo e configure na ponte USB do Arduino Uno.
     </div>
     <div th:if="${param.erro}" class="error-msg">
         Erro ao salvar alterações do sensor. Verifique o modelo e a esteira selecionada.
@@ -123,7 +123,7 @@
                     <div class="form-group full">
                         <label class="form-label" for="descricao">Descrição / Local de Montagem</label>
                         <input type="text" class="form-input" id="descricao" th:field="*{descricao}" maxlength="255"
-                               placeholder="Ex.: Lateral da esteira principal (ESP32 GPIO 18 — detecção de peças)">
+                               placeholder="Ex.: Lateral da esteira principal (Arduino Uno Pino D2 — detecção de peças)">
                     </div>
                 </div>
             </div>
