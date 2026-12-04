@@ -3,12 +3,21 @@ package com.cba.sdae.repository;
 import com.cba.sdae.model.NivelRisco;
 import com.cba.sdae.model.Sensor;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Repository
 public interface SensorRepository extends JpaRepository<Sensor, Long> {
+
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE Sensor s SET s.excluidoEm = :excluidoEm, s.excluidoPor = :excluidoPor WHERE s.id = :id AND s.excluidoEm IS NULL")
+    int marcarComoExcluido(@Param("id") Long id,
+                           @Param("excluidoEm") LocalDateTime excluidoEm,
+                           @Param("excluidoPor") String excluidoPor);
 
     List<Sensor> findByEsteira_Id(Long esteiraId);
 

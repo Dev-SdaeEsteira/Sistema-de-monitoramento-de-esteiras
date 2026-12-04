@@ -92,9 +92,10 @@ public class SensorService {
     public void deletar(Long id) { 
         sensorRepository.findById(id).ifPresent(sensor -> {
             String usuario = getUsuarioAtual();
-            sensor.setExcluidoEm(LocalDateTime.now());
+            LocalDateTime agora = LocalDateTime.now();
+            sensor.setExcluidoEm(agora);
             sensor.setExcluidoPor(usuario);
-            sensorRepository.save(sensor);
+            sensorRepository.marcarComoExcluido(id, agora, usuario);
             
             // Limpar cache de alertas
             limparCacheAlerta(id);

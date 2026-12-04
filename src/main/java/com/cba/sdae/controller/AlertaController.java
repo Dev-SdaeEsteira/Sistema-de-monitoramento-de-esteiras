@@ -71,7 +71,11 @@ public class AlertaController {
     // enviar um <form method="post"> em vez de um <a href="...">.
     @PostMapping("/deletar/{id}")
     public String deletar(@PathVariable Long id) {
-        alertaService.deletar(id);
-        return "redirect:/relatorios";
+        try {
+            alertaService.deletar(id);
+            return "redirect:/relatorios";
+        } catch (Exception e) {
+            return "redirect:/relatorios?erro=true";
+        }
     }
 }
