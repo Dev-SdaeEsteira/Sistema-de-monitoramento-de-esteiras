@@ -102,18 +102,21 @@ public class FuncionarioService {
     @Transactional
     public void deletar(Long id) {
         buscarPorId(id).ifPresent(f -> {
+            String usuario = getUsuarioAtual();
+            boolean mesmoUsuario = (f.getEmail() != null && f.getEmail().equalsIgnoreCase(usuario))
+                    || (f.getMatricula() != null && f.getMatricula().equalsIgnoreCase(usuario));
+            if (mesmoUsuario) {
+                throw new IllegalArgumentException("Você não pode excluir sua própria conta enquanto está logado.");
+            }
             if ("ADMINISTRADOR".equalsIgnoreCase(f.getNivelAcesso())
                     && funcionarioRepository.countByNivelAcesso("ADMINISTRADOR") <= 1) {
                 throw new IllegalArgumentException("Não é possível excluir o último administrador.");
             }
-            
-            String usuario = getUsuarioAtual();
-            f.setExcluidoEm(LocalDateTime.now());
-            f.setExcluidoPor(usuario);
-            funcionarioRepository.save(f);
-            
+
+            funcionarioRepository.marcarComoExcluido(id, LocalDateTime.now(), usuario);
+
             // Registrar auditoria
-            String detalhes = String.format("Nome: %s, Email: %s, Nível: %s", 
+            String detalhes = String.format("Nome: %s, Email: %s, Nível: %s",
                 f.getNome(), f.getEmail(), f.getNivelAcesso());
             auditoriaService.registrar("EXCLUIR", "FUNCIONARIO", id, usuario, detalhes);
         });

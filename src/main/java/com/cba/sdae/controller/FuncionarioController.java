@@ -205,11 +205,17 @@ public class FuncionarioController {
     // O template admin/administracao.html precisa passar a usar um
     // <form method="post"> em vez de <a href="...">.
     @PostMapping("/deletar/{id}")
-    public String deletar(@PathVariable Long id) {
+    public String deletar(@PathVariable Long id,
+                          org.springframework.web.servlet.mvc.support.RedirectAttributes redirectAttributes) {
         try {
             funcionarioService.deletar(id);
             return "redirect:/admin?sucesso=true";
         } catch (IllegalArgumentException e) {
+            redirectAttributes.addFlashAttribute("erroMsg", e.getMessage());
+            return "redirect:/admin?erro=true";
+        } catch (Exception e) {
+            log.error("Erro inesperado ao excluir funcionário id={}: {}", id, e.getMessage(), e);
+            redirectAttributes.addFlashAttribute("erroMsg", "Não foi possível excluir o funcionário. Tente novamente.");
             return "redirect:/admin?erro=true";
         }
     }

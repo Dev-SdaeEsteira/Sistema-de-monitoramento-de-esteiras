@@ -6,11 +6,19 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.jpa.repository.Modifying;
 
 @Repository
 public interface FuncionarioRepository extends JpaRepository<Funcionario, Long> {
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE Funcionario f SET f.excluidoEm = :excluidoEm, f.excluidoPor = :excluidoPor WHERE f.id = :id AND f.excluidoEm IS NULL")
+    int marcarComoExcluido(@Param("id") Long id,
+                           @Param("excluidoEm") LocalDateTime excluidoEm,
+                           @Param("excluidoPor") String excluidoPor);
 
     Optional<Funcionario> findByEmail(String email);
 
