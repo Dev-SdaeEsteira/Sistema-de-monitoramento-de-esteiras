@@ -388,15 +388,16 @@
                 <div class="spec-row"><span class="spec-key">Endpoint</span><span class="spec-val">/api/sensores/{id}/leitura</span></div>
                 <div class="spec-row"><span class="spec-key">Autenticação</span><span class="spec-val good">Cabeçalho X-API-Key</span></div>
                 <div class="spec-row"><span class="spec-key">Payload HW-201 IR</span><span class="spec-val">{ "objetoDetectado": true, "pulsoDetectado": true, "pulsosNaJanela": 1 }</span></div>
-                <div class="spec-row"><span class="spec-key">Ligação Arduino Uno</span><span class="spec-val">VCC → 5V · GND → GND · OUT → Pino D2</span></div>
+                <div class="spec-row"><span class="spec-key">Ligação HW-201 (IR)</span><span class="spec-val">VCC → 5V · GND → GND · OUT → Pino D2</span></div>
+                <div class="spec-row"><span class="spec-key">Buzzer (Alarme Sonoro)</span><span class="spec-val">Positivo → Pino D8 · Negativo → GND</span></div>
             </div>
             <div class="spec-col">
                 <div class="spec-col-title">Onde Encontrar a Chave e Conexão</div>
                 <div class="spec-row"><span class="spec-key">Chave de API</span><span class="spec-val good">Gerada ao salvar o sensor</span></div>
                 <div class="spec-row"><span class="spec-key">Visível em</span><span class="spec-val">Tela de edição do sensor</span></div>
-                <div class="spec-row"><span class="spec-key">Hardware</span><span class="spec-val good">Arduino Uno + HW-201 (USB Serial)</span></div>
+                <div class="spec-row"><span class="spec-key">Hardware</span><span class="spec-val good">Arduino Uno + HW-201 + Buzzer (USB Serial)</span></div>
                 <div class="spec-row"><span class="spec-key">Status de conexão</span><span class="spec-val good">Atualizado a cada leitura recebida</span></div>
-                <div class="spec-row"><span class="spec-key">Considerado offline após</span><span class="spec-val">15s sem leitura</span></div>
+                <div class="spec-row"><span class="spec-key">Considerado offline após</span><span class="spec-val">15s sem leitura (configurável por esteira)</span></div>
             </div>
         </div>
     </div>
