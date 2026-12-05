@@ -237,6 +237,11 @@ def executar_ponte(
                     if 200 <= status < 300:
                         estado = extrair_campo_resposta(resposta, "estadoEsteira")
                         risco = extrair_campo_resposta(resposta, "nivelRisco")
+                        alerta_ativo = (estado in ("STOPPED", "OFFLINE", "ERROR")) or (risco in ("ATENCAO", "CRITICO"))
+                        try:
+                            ser.write(b"SDAE_ALERTA\n" if alerta_ativo else b"SDAE_NORMAL\n")
+                        except serial_mod.SerialException:
+                            pass
                         print(
                             f"[{hora_atual()}] OK ({status}) | {resumo} -> "
                             f"Esteira={estado} | Risco={risco}"
