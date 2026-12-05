@@ -39,7 +39,7 @@
 No setor de mineração e metalurgia (em especial no transporte contínuo de **bauxita**), as esteiras transportadoras são ativos críticos. Paradas não planejadas, obstrução do fluxo de material ou perda de comunicação geram custos elevados de manutenção e riscos operacionais.
 
 O **SDAE** resolve esse problema unindo:
-* **Chão de Fábrica (Arduino Uno + Sensor Infravermelho HW-201):** Monitora a passagem contínua de peças pela esteira com envio de baixa latência (`1 s` de heartbeat ou disparo imediato em `300 ms` ao detectar passagem), contabilizando peças em tempo real e distinguindo passagem normal de obstrução contínua (`IR_OBSTRUCTION`) sem gerar falsos alertas.
+* **Chão de Fábrica (Arduino Uno + Sensor Infravermelho HW-201 + Buzzer):** Monitora a passagem contínua de peças pela esteira com envio de baixa latência (`1 s` de heartbeat ou disparo imediato em `300 ms` ao detectar passagem), contabilizando peças em tempo real, distinguindo passagem normal de obstrução contínua (`IR_OBSTRUCTION`) e acionando um **buzzer (alarme sonoro no Pino D8)** quando ocorre parada após o tempo configurado na esteira ou obstrução.
 * **Autenticação e Transporte Seguro:** Envio de telemetria via **Ponte USB Serial** (`sdae_usb_bridge.py`) autenticada por chave exclusiva por sensor (`X-API-Key` UUID com validação em tempo constante `MessageDigest.isEqual`) e opção de rotação de chave pela interface.
 * **Servidor Central (Back-end):** Aplicação em **Spring Boot 3.5 (Java 21)** com arquitetura em camadas, watchdog automático (`@Scheduled` a cada 2 s), controle de acesso por papéis (**RBAC**) e trilha de auditoria persistida em MySQL.
 * **Supervisório Operacional (Front-end):** Dashboard em tempo real atualizado via polling a cada **1 segundo**, animação da esteira, contador de peças, gráfico histórico em degrau de detecções IR (com **Chart.js** embarcado localmente para operar offline) e exportação de relatórios em **PDF**.
@@ -48,17 +48,19 @@ O **SDAE** resolve esse problema unindo:
 
 ## 🏗 Arquitetura da Solução
 
-O sistema adota uma arquitetura em camadas orientada a serviços (MVC + REST), desacoplando a ingestão de telemetria do nó IoT (Arduino Uno + HW-201) das interfaces de visualização corporativa:
+O sistema adota uma arquitetura em camadas orientada a serviços (MVC + REST), desacoplando a ingestão de telemetria do nó IoT (Arduino Uno + HW-201 + Buzzer) das interfaces de visualização corporativa:
 
 ```mermaid
 flowchart TD
     subgraph IoT_Hardware ["Chão de Fábrica / Nó IoT"]
         Arduino["Microcontrolador Arduino Uno"]
         HW201["Sensor Infravermelho HW-201\n(Obstáculo / Passagem de Peças)"]
+        Buzzer["Buzzer (Alarme Sonoro)\nPino D8 (Alerta de Parada/Obstrução)"]
         UsbBridge["Ponte USB Serial\n(sdae_usb_bridge.py)"]
 
         HW201 -->|"Sinal Digital OUT → Pino D2 (LOW = Peça)"| Arduino
-        Arduino -->|"USB Serial (SDAE_JSON)"| UsbBridge
+        Arduino -->|"Disparo sonoro em alertas (D8)"| Buzzer
+        Arduino <-->|"USB Serial (SDAE_JSON / SDAE_ALERTA)"| UsbBridge
     end
 
     subgraph Network_Protocol ["Camada de Transporte"]
@@ -115,17 +117,18 @@ O nó de sensoriamento utiliza um **Arduino Uno** conectado ao módulo **HW-201*
 
 | Componente | Função no Sistema | Ligação no Arduino Uno | Especificação Técnica |
 |---|---|---|---|
-| **Arduino Uno** | Leitura do HW-201, debounce e envio via USB Serial | Cabo USB no PC | ATmega328P 16 MHz, 115200 bps Serial |
+| **Arduino Uno** | Leitura do HW-201, debounce, alarme no buzzer e envio via USB Serial | Cabo USB no PC | ATmega328P 16 MHz, 115200 bps Serial |
 | **Sensor Infravermelho HW-201** | Detecção de passagem de peças e obstrução na esteira | `VCC → 5V`, `GND → GND`, `OUT → Pino D2` | Saída digital ativa em `LOW` (alcance ajustável via trimpot: `2–30 cm`) |
-| **Ponte USB Serial** | Encaminhamento de telemetria USB do Arduino Uno para a API | Executa no PC | [`esp32/ponte_usb/sdae_usb_bridge.py`](esp32/ponte_usb/sdae_usb_bridge.py) |
+| **Buzzer (Alarme Sonoro)** | Emissão de alerta sonoro local a cada parada ou obstrução | `Positivo → Pino D8`, `Negativo → GND` | Acionado automaticamente em alertas de parada/obstrução |
+| **Ponte USB Serial** | Encaminhamento de telemetria USB e comandos de alerta | Executa no PC | [`esp32/ponte_usb/sdae_usb_bridge.py`](esp32/ponte_usb/sdae_usb_bridge.py) |
 
 ### Algoritmo de Borda do HW-201 no Arduino Uno
-1. **Leitura e Debounce:** Monitora continuamente o pino digital `Pino D2` (`LOW` = peça/obstáculo em frente ao sensor, `HIGH` = caminho livre) com debounce de **`100 ms`** para evitar contagens duplicadas por ruído ou vibração.
+1. **Leitura e Debounce:** Monitora continuamente o pino digital `Pino D2` (`LOW` = peça/obstáculo em frente ao sensor, `HIGH` = caminho livre) com debounce de **`120 ms`** para evitar contagens duplicadas por ruído ou vibração.
 2. **Envio de Baixa Latência:** Envia telemetria (`objetoDetectado`, `pulsoDetectado`, `pulsosNaJanela`) a cada **`1 segundo`** — ou imediatamente após **`300 ms`** assim que uma peça passa na frente do sensor.
 3. **Passagem Normal vs. Obstrução:**
    * **Passagem de peça (`pulsoDetectado = true`):** coloca a esteira em **`RUNNING`**, mantém o risco **`NORMAL`** (sem falsos alertas) e soma `pulsosNaJanela` ao contador total de peças.
-   * **Obstrução contínua (`objetoDetectado = true` e `pulsoDetectado = false`):** indica objeto parado bloqueando o sensor IR → eleva o nível para **`ATENÇÃO`**, registra evento **`IR_OBSTRUCTION`** e dispara alerta dedicado.
-4. **Watchdog de Parada e Offline:** Se nenhuma peça for detectada por **`15 segundos`** (`stopTimeoutSeconds`), a esteira transita para **`STOPPED`** com alerta crítico; se o Arduino Uno parar de enviar heartbeats por **`> 15 segundos`** (`offlineTimeoutSeconds`), a esteira vai para **`OFFLINE`**.
+   * **Obstrução contínua (`objetoDetectado = true` e `pulsoDetectado = false`):** indica objeto parado bloqueando o sensor IR → eleva o nível para **`ATENÇÃO`**, registra evento **`IR_OBSTRUCTION`**, dispara alerta dedicado e aciona o **buzzer**.
+4. **Watchdog de Parada, Offline e Alarme Sonoro:** O tempo de tolerância de parada (`stopTimeoutSeconds`, padrão **`15 segundos`**) é **configurável no cadastro/edição de cada esteira**. Se nenhuma peça for detectada dentro desse tempo, a esteira transita para **`STOPPED`** com alerta crítico e disparo do **buzzer (Pino D8)**; se o Arduino Uno parar de enviar heartbeats por **`> 15 segundos`** (`offlineTimeoutSeconds`), a esteira vai para **`OFFLINE`**.
 
 ---
 
