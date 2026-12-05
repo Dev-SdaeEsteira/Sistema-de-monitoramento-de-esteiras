@@ -155,8 +155,8 @@ void verificarSensor() {
 // ── ENVIO DE TELEMETRIA AO SERVIDOR SPRING BOOT ────────────────────────
 void enviarTelemetria() {
     unsigned long agora = millis();
-    unsigned long tempoSemPulsos = (tempoUltimoPulso > 0) ? (agora - tempoUltimoPulso) : STOP_TIMEOUT_MS;
-    bool esteiraParada = (tempoUltimoPulso == 0 || tempoSemPulsos >= STOP_TIMEOUT_MS);
+    unsigned long tempoSemPulsos = (tempoUltimoPulso > 0) ? (agora - tempoUltimoPulso) : agora;
+    bool esteiraParada = (tempoSemPulsos >= STOP_TIMEOUT_MS);
 
     // Relatório amigável no Monitor Serial
     Serial.println("----------------------------------------------");
