@@ -208,7 +208,11 @@ public class SensorRestController {
                 s.getId(), valorLdr, laserDetectado, pulsoDetectado, timestamp, valorLegado,
                 mpu.temDados() ? mpu : null, objetoDetectado, pulsosNaJanela);
 
-        return ResponseEntity.ok(resultado);
+        Map<String, Object> resposta = new java.util.LinkedHashMap<>(resultado);
+        int stopTimeout = (s.getEsteira() != null && s.getEsteira().getStopTimeoutSeconds() != null)
+                ? s.getEsteira().getStopTimeoutSeconds() : 15;
+        resposta.put("stopTimeoutSeconds", stopTimeout);
+        return ResponseEntity.ok(resposta);
     }
 
     private Integer parseInteger(Object raw) {

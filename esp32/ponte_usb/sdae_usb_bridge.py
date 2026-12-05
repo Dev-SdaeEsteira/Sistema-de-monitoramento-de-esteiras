@@ -213,7 +213,10 @@ def executar_ponte(
                 serial_lock = threading.Lock()
                 parar_worker = threading.Event()
 
+                ultimo_timeout_enviado: Optional[int] = None
+
                 def trabalhador_http() -> None:
+                    nonlocal ultimo_timeout_enviado
                     while not parar_worker.is_set():
                         try:
                             item = fila_envio.get(timeout=0.5)
@@ -234,11 +237,23 @@ def executar_ponte(
                         if 200 <= status < 300:
                             estado = extrair_campo_resposta(resposta, "estadoEsteira")
                             risco = extrair_campo_resposta(resposta, "nivelRisco")
+                            timeout_raw = extrair_campo_resposta(resposta, "stopTimeoutSeconds")
+                            timeout_novo: Optional[int] = None
+                            try:
+                                if timeout_raw not in (None, "?"):
+                                    t_val = int(float(timeout_raw))
+                                    if t_val >= 1 and t_val != ultimo_timeout_enviado:
+                                        timeout_novo = t_val
+                            except (ValueError, TypeError):
+                                pass
                             alerta_ativo = (estado in ("STOPPED", "OFFLINE", "ERROR")) or (risco in ("ATENCAO", "CRITICO"))
                             with serial_lock:
                                 try:
                                     if ser.is_open:
                                         ser.write(b"SDAE_ALERTA\n" if alerta_ativo else b"SDAE_NORMAL\n")
+                                        if timeout_novo is not None:
+                                            ser.write(f"SDAE_TIMEOUT:{timeout_novo}\n".encode("ascii"))
+                                            ultimo_timeout_enviado = timeout_novo
                                 except serial_mod.SerialException:
                                     pass
                             print(

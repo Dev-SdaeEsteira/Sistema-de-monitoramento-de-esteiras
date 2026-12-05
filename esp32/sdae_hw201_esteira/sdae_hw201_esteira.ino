@@ -80,7 +80,7 @@ const unsigned long DEBOUNCE_MS = 35; // 35ms (resposta rápida para peças em m
 const unsigned long INTERVALO_LEITURA_MS = 2;    // Lê o pino a cada 2ms (500Hz)
 const unsigned long INTERVALO_ENVIO_MS   = 1000; // Envia telemetria de heartbeat a cada 1s
 const unsigned long ENVIO_MIN_MS         = 80;   // Envio imediato ao detectar/liberar peça (mín. 80ms)
-const unsigned long STOP_TIMEOUT_MS      = 15000; // 15s sem pulsos = Esteira Parada
+unsigned long stopTimeoutMs              = 15000; // Padrão 15s sem pulsos = Esteira Parada (atualizado pelo sistema)
 
 // ── VARIÁVEIS DE ESTADO ─────────────────────────────────────────────────
 unsigned long ultimoTempoLeitura = 0;
@@ -156,7 +156,7 @@ void verificarSensor() {
 void enviarTelemetria() {
     unsigned long agora = millis();
     unsigned long tempoSemPulsos = (tempoUltimoPulso > 0) ? (agora - tempoUltimoPulso) : agora;
-    bool esteiraParada = (tempoSemPulsos >= STOP_TIMEOUT_MS);
+    bool esteiraParada = (tempoSemPulsos >= stopTimeoutMs);
 
     // Relatório amigável no Monitor Serial
     Serial.println("----------------------------------------------");
@@ -271,8 +271,26 @@ void setup() {
 #endif
 }
 
+// ── COMANDOS RECEBIDOS PELA SERIAL (SINCRONIZAÇÃO COM O SISTEMA) ────────
+void verificarComandosSerial() {
+    while (Serial.available() > 0) {
+        String cmd = Serial.readStringUntil('\n');
+        cmd.trim();
+        if (cmd.startsWith("SDAE_TIMEOUT:")) {
+            long segs = cmd.substring(13).toInt();
+            if (segs >= 1 && segs <= 3600) {
+                stopTimeoutMs = (unsigned long)segs * 1000UL;
+                Serial.print("[CONFIG] Tempo de parada atualizado para ");
+                Serial.print(segs);
+                Serial.println("s");
+            }
+        }
+    }
+}
+
 // ── LOOP PRINCIPAL ──────────────────────────────────────────────────────
 void loop() {
+    verificarComandosSerial();
     unsigned long agora = millis();
 
     // 1. Amostragem rápida do pino do sensor (500 vezes por segundo)
