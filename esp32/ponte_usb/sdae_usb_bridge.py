@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import queue
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -206,57 +208,92 @@ def executar_ponte(
     while True:
         try:
             with serial_mod.Serial(porta_alvo, baudrate=baud, timeout=1.0) as ser:
-                print(f"[{hora_atual()}] Conectado à porta {porta_alvo}. Aguardando leituras do sensor (HW-201 / MPU-6050 / Laser+LDR)...")
-                while True:
-                    linha_bytes = ser.readline()
-                    if not linha_bytes:
-                        continue
-                    linha = linha_bytes.decode("utf-8", errors="replace").strip()
-                    if not linha:
-                        continue
+                print(f"[{hora_atual()}] Conectado à porta {porta_alvo}. Aguardando leituras do sensor (HW-201)...")
+                fila_envio: queue.Queue[Optional[tuple[dict[str, Any], dict[str, Any]]]] = queue.Queue(maxsize=32)
+                serial_lock = threading.Lock()
+                parar_worker = threading.Event()
 
-                    dados = extrair_payload_serial(linha)
-                    if dados is None:
-                        if mostrar_serial:
-                            print(f"  [SERIAL] {linha}")
-                        continue
-
-                    payload_api = montar_payload_api(dados)
-                    if not payload_api:
-                        continue
-
-                    status, resposta = enviar_leitura_http(
-                        base_url=base_url,
-                        sensor_id=sensor_id,
-                        api_key=api_key,
-                        payload=payload_api,
-                        timeout=timeout_http,
-                    )
-
-                    resumo = formatar_resumo_mpu(dados)
-                    if 200 <= status < 300:
-                        estado = extrair_campo_resposta(resposta, "estadoEsteira")
-                        risco = extrair_campo_resposta(resposta, "nivelRisco")
-                        alerta_ativo = (estado in ("STOPPED", "OFFLINE", "ERROR")) or (risco in ("ATENCAO", "CRITICO"))
+                def trabalhador_http() -> None:
+                    while not parar_worker.is_set():
                         try:
-                            ser.write(b"SDAE_ALERTA\n" if alerta_ativo else b"SDAE_NORMAL\n")
-                        except serial_mod.SerialException:
+                            item = fila_envio.get(timeout=0.5)
+                        except queue.Empty:
+                            continue
+                        if item is None:
+                            fila_envio.task_done()
+                            break
+                        dados_item, payload_item = item
+                        status, resposta = enviar_leitura_http(
+                            base_url=base_url,
+                            sensor_id=sensor_id,
+                            api_key=api_key,
+                            payload=payload_item,
+                            timeout=timeout_http,
+                        )
+                        resumo = formatar_resumo_mpu(dados_item)
+                        if 200 <= status < 300:
+                            estado = extrair_campo_resposta(resposta, "estadoEsteira")
+                            risco = extrair_campo_resposta(resposta, "nivelRisco")
+                            alerta_ativo = (estado in ("STOPPED", "OFFLINE", "ERROR")) or (risco in ("ATENCAO", "CRITICO"))
+                            with serial_lock:
+                                try:
+                                    if ser.is_open:
+                                        ser.write(b"SDAE_ALERTA\n" if alerta_ativo else b"SDAE_NORMAL\n")
+                                except serial_mod.SerialException:
+                                    pass
+                            print(
+                                f"[{hora_atual()}] OK ({status}) | {resumo} -> "
+                                f"Esteira={estado} | Risco={risco}"
+                            )
+                        elif status == 401:
+                            print(
+                                f"[{hora_atual()}] ERRO 401 (Chave de API inválida para o sensor {sensor_id}). "
+                                "Confira o parâmetro --api-key."
+                            )
+                        elif status == 404:
+                            print(
+                                f"[{hora_atual()}] ERRO 404 (Sensor ID {sensor_id} não encontrado no sistema)."
+                            )
+                        else:
+                            print(f"[{hora_atual()}] FALHA HTTP ({status}) | {resumo} -> {resposta}")
+                        fila_envio.task_done()
+
+                worker = threading.Thread(target=trabalhador_http, daemon=True)
+                worker.start()
+
+                try:
+                    while True:
+                        linha_bytes = ser.readline()
+                        if not linha_bytes:
+                            continue
+                        linha = linha_bytes.decode("utf-8", errors="replace").strip()
+                        if not linha:
+                            continue
+
+                        dados = extrair_payload_serial(linha)
+                        if dados is None:
+                            if mostrar_serial:
+                                print(f"  [SERIAL] {linha}")
+                            continue
+
+                        payload_api = montar_payload_api(dados)
+                        if not payload_api:
+                            continue
+
+                        if fila_envio.full() and not dados.get("pulsoDetectado"):
+                            # Evita acumular heartbeats antigos quando o backend está lento/offline
+                            continue
+                        try:
+                            fila_envio.put_nowait((dados, payload_api))
+                        except queue.Full:
                             pass
-                        print(
-                            f"[{hora_atual()}] OK ({status}) | {resumo} -> "
-                            f"Esteira={estado} | Risco={risco}"
-                        )
-                    elif status == 401:
-                        print(
-                            f"[{hora_atual()}] ERRO 401 (Chave de API inválida para o sensor {sensor_id}). "
-                            "Confira o parâmetro --api-key."
-                        )
-                    elif status == 404:
-                        print(
-                            f"[{hora_atual()}] ERRO 404 (Sensor ID {sensor_id} não encontrado no sistema)."
-                        )
-                    else:
-                        print(f"[{hora_atual()}] FALHA HTTP ({status}) | {resumo} -> {resposta}")
+                finally:
+                    parar_worker.set()
+                    try:
+                        fila_envio.put_nowait(None)
+                    except queue.Full:
+                        pass
+                    worker.join(timeout=1.5)
 
         except KeyboardInterrupt:
             print("\n[INFO] Ponte USB encerrada pelo usuário.")

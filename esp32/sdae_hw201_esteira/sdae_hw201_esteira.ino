@@ -74,13 +74,13 @@ const char* API_KEY   = "REDACTED_API_KEY";
 const int ESTADO_DETECCAO = LOW;
 
 // Intervalo mínimo entre detecções (filtro contra trepidações da esteira)
-const unsigned long DEBOUNCE_MS = 120; // 120ms
+const unsigned long DEBOUNCE_MS = 35; // 35ms (resposta rápida para peças em movimento)
 
 // ── 5. TEMPOS E AMOSTRAGEM ──────────────────────────────────────────────
-const unsigned long INTERVALO_LEITURA_MS = 10;   // Lê o pino a cada 10ms (100Hz)
-const unsigned long INTERVALO_ENVIO_MS   = 1000; // Envia telemetria ao backend a cada 1s
-const unsigned long ENVIO_MIN_MS         = 300;  // Envio imediato ao detectar peça (no máx. 1 a cada 300ms)
-const unsigned long STOP_TIMEOUT_MS     = 15000; // 15s sem pulsos = Esteira Parada
+const unsigned long INTERVALO_LEITURA_MS = 2;    // Lê o pino a cada 2ms (500Hz)
+const unsigned long INTERVALO_ENVIO_MS   = 1000; // Envia telemetria de heartbeat a cada 1s
+const unsigned long ENVIO_MIN_MS         = 80;   // Envio imediato ao detectar/liberar peça (mín. 80ms)
+const unsigned long STOP_TIMEOUT_MS      = 15000; // 15s sem pulsos = Esteira Parada
 
 // ── VARIÁVEIS DE ESTADO ─────────────────────────────────────────────────
 unsigned long ultimoTempoLeitura = 0;
@@ -91,6 +91,7 @@ unsigned long tempoUltimaTrans   = 0;
 int estadoAnteriorPino = HIGH;
 bool objetoPresenteAgora = false;
 bool pulsoDetectadoNestaJanela = false;
+bool estadoMudouNestaJanela = false;
 unsigned int pulsosNaJanela = 0;
 unsigned long totalPulsos = 0;
 
@@ -130,11 +131,12 @@ void verificarSensor() {
 
     unsigned long agora = millis();
 
-    // Detecta transição de SEM OBJETO (HIGH) -> COM OBJETO (LOW)
+    // Detecta transição de SEM OBJETO (HIGH) <-> COM OBJETO (LOW)
     if (leituraAtual != estadoAnteriorPino) {
         if ((agora - tempoUltimaTrans) >= DEBOUNCE_MS) {
             tempoUltimaTrans = agora;
             estadoAnteriorPino = leituraAtual;
+            estadoMudouNestaJanela = true;
 
             if (objetoPresenteAgora) {
                 // Peça acabou de entrar na frente do sensor!
@@ -233,6 +235,7 @@ void enviarTelemetria() {
 
     // Reseta janela para a próxima rodada
     pulsoDetectadoNestaJanela = false;
+    estadoMudouNestaJanela = false;
     pulsosNaJanela = 0;
 }
 
@@ -272,19 +275,17 @@ void setup() {
 void loop() {
     unsigned long agora = millis();
 
-    // 1. Amostragem do pino do sensor (100 vezes por segundo)
+    // 1. Amostragem rápida do pino do sensor (500 vezes por segundo)
     if (agora - ultimoTempoLeitura >= INTERVALO_LEITURA_MS) {
         ultimoTempoLeitura = agora;
         verificarSensor();
     }
 
-    // 2. Envio de telemetria: a cada 1s, ou imediatamente quando uma peça é detectada
+    // 2. Envio de telemetria: a cada 1s, ou imediatamente quando há detecção/liberação de peça
     unsigned long desdeUltimoEnvio = agora - ultimoTempoEnvio;
     if (desdeUltimoEnvio >= INTERVALO_ENVIO_MS ||
-        (pulsoDetectadoNestaJanela && desdeUltimoEnvio >= ENVIO_MIN_MS)) {
+        ((pulsoDetectadoNestaJanela || estadoMudouNestaJanela) && desdeUltimoEnvio >= ENVIO_MIN_MS)) {
         ultimoTempoEnvio = agora;
         enviarTelemetria();
     }
-
-    delay(1);
 }
