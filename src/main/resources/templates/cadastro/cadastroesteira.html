@@ -125,12 +125,18 @@
                         <label class="form-label" for="stopTimeoutSeconds">Timeout de Parada (seg)</label>
                         <input type="number" class="form-input" id="stopTimeoutSeconds" th:field="*{stopTimeoutSeconds}"
                                min="3" max="300" placeholder="15">
+                        <small style="font-size:12px;color:#4A5568;line-height:1.4;">
+                            Tempo sem pulsos (ex.: 15s) para gerar alerta e acionar o <strong>buzzer sonoro (Pino D8)</strong> no Arduino.
+                        </small>
                     </div>
 
                     <div class="form-group">
                         <label class="form-label" for="offlineTimeoutSeconds">Timeout Offline (seg)</label>
                         <input type="number" class="form-input" id="offlineTimeoutSeconds" th:field="*{offlineTimeoutSeconds}"
                                min="5" max="300" placeholder="15">
+                        <small style="font-size:12px;color:#4A5568;line-height:1.4;">
+                            Tempo sem comunicação da ponte USB para marcar offline e disparar alerta.
+                        </small>
                     </div>
 
                     <input type="hidden" id="ldrThreshold" th:field="*{ldrThreshold}">

@@ -619,7 +619,7 @@
 
         <p class="hero-sub">
             Sensor infravermelho HW-201 integrado ao Arduino Uno monitora a passagem de peças na esteira continuamente.
-            Qualquer parada ou obstrução dispara alertas automáticos em tempo real,
+            Qualquer parada ou obstrução dispara alertas automáticos no painel e alarme sonoro via buzzer (Pino D8),
             preservando a operação e eliminando perdas.
         </p>
 
@@ -755,7 +755,7 @@
         <div class="t-item t-sep">·</div>
         <div class="t-item"><span class="t-key">ESTADO_IR</span><span class="t-val">PASSAGEM ATIVA</span><span class="t-ok">● NORMAL</span></div>
         <div class="t-item t-sep">·</div>
-        <div class="t-item"><span class="t-key">PINO_ARDUINO</span><span class="t-val">Pino D2</span></div>
+        <div class="t-item"><span class="t-key">PINO_ARDUINO</span><span class="t-val">D2 (HW-201) · D8 (Buzzer)</span></div>
         <div class="t-item t-sep">·</div>
         <div class="t-item"><span class="t-key">ESTEIRA_#1</span><span class="t-ok">● RUNNING</span></div>
         <div class="t-item t-sep">·</div>
@@ -771,7 +771,7 @@
         <div class="t-item t-sep">·</div>
         <div class="t-item"><span class="t-key">ESTADO_IR</span><span class="t-val">PASSAGEM ATIVA</span><span class="t-ok">● NORMAL</span></div>
         <div class="t-item t-sep">·</div>
-        <div class="t-item"><span class="t-key">PINO_ARDUINO</span><span class="t-val">Pino D2</span></div>
+        <div class="t-item"><span class="t-key">PINO_ARDUINO</span><span class="t-val">D2 (HW-201) · D8 (Buzzer)</span></div>
         <div class="t-item t-sep">·</div>
         <div class="t-item"><span class="t-key">ESTEIRA_#1</span><span class="t-ok">● RUNNING</span></div>
         <div class="t-item t-sep">·</div>
@@ -810,8 +810,8 @@
                 </svg>
             </div>
             <h3>Resposta Imediata</h3>
-            <p>Ao detectar parada da esteira, obstrução contínua no sensor IR ou perda de comunicação, o servidor registra a transição de estado e dispara alertas automaticamente.</p>
-            <div class="feat-mono">Watchdog 2s · Timeout configurável (15s)</div>
+            <p>Ao detectar parada da esteira, obstrução contínua no sensor IR ou perda de comunicação, o servidor registra a transição de estado, dispara alertas e aciona o buzzer sonoro (Pino D8) no Arduino Uno.</p>
+            <div class="feat-mono">Watchdog 2s · Timeout configurável (ex.: 15s)</div>
         </div>
 
         <div class="feat-card reveal" style="transition-delay:.16s" data-tilt>
@@ -843,8 +843,8 @@
                 </svg>
             </div>
             <h3>Alertas Inteligentes</h3>
-            <p>Notificações automáticas no painel e relatórios em PDF quando ocorrem paradas, obstruções ou queda de comunicação. Histórico completo de eventos.</p>
-            <div class="feat-mono">MySQL · OpenPDF · Log persistente</div>
+            <p>Notificações automáticas no painel, alarme sonoro local via buzzer (Pino D8) e relatórios em PDF quando ocorrem paradas, obstruções ou queda de comunicação.</p>
+            <div class="feat-mono">Buzzer D8 · MySQL · OpenPDF</div>
         </div>
 
         <div class="feat-card reveal" style="transition-delay:.20s" data-tilt>
@@ -883,13 +883,13 @@
             <div class="proc-step reveal" style="transition-delay:.24s">
                 <div class="proc-num">3</div>
                 <h4>Envio USB Serial</h4>
-                <p>O backend recebe telemetria em baixa latência (300 ms / 1 s) via Wi-Fi ou ponte USB com X-API-Key, detectando paradas (15 s) ou OFFLINE.</p>
+                <p>O backend recebe telemetria em baixa latência (300 ms / 1 s) via ponte USB Serial com X-API-Key, detectando paradas (timeout configurável, padrão 15 s) ou OFFLINE.</p>
                 <span class="proc-tag pt-amber">Watchdog 2s</span>
             </div>
             <div class="proc-step reveal" style="transition-delay:.36s">
                 <div class="proc-num">4</div>
                 <h4>Registro &amp; Alerta</h4>
-                <p>Eventos, leituras do HW-201 e alertas de parada/obstrução são persistidos no MySQL com trilha auditável e exportação em PDF.</p>
+                <p>Eventos, leituras do HW-201 e alertas de parada/obstrução são persistidos no MySQL com acionamento do buzzer (Pino D8) e exportação em PDF.</p>
                 <span class="proc-tag pt-green">Log Auditável</span>
             </div>
         </div>
@@ -920,7 +920,7 @@
                 <div class="stc-icon" style="background:rgba(37,99,235,.08);border:1px solid rgba(37,99,235,.15)">◈</div>
                 <div>
                     <div class="stc-label">Watchdog de Parada</div>
-                    <div class="stc-sub">Detecção automática de parada e offline (15s)</div>
+                    <div class="stc-sub">Detecção automática de parada e alarme sonoro no buzzer (Pino D8)</div>
                 </div>
                 <span class="stc-badge sb-b">ATIVO</span>
             </div>
@@ -968,7 +968,7 @@
                 <div class="stc-icon" style="background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.15)">◉</div>
                 <div>
                     <div class="stc-label">Sistema de Alertas</div>
-                    <div class="stc-sub">Painel · Relatórios PDF · Dashboard</div>
+                    <div class="stc-sub">Painel · Buzzer Sonoro (D8) · Relatórios PDF</div>
                 </div>
                 <span class="stc-badge sb-g">ONLINE</span>
             </div>

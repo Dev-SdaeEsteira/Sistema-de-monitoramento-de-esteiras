@@ -133,13 +133,14 @@
             </div>
         </form>
 
-        <!-- Chave de API do ESP32/Arduino — só existe depois do sensor já ter sido salvo -->
+        <!-- Chave de API do Arduino Uno (Ponte USB) — só existe depois do sensor já ter sido salvo -->
         <div th:if="${sensor.id != null and sensor.apiKey != null}"
              style="margin:0 24px 24px;padding:16px;border:1px dashed var(--border);border-radius:var(--r-md);background:var(--bg);">
-            <div class="card-sub" style="margin-bottom:8px;">Configuração do Hardware (ESP32 Wi-Fi ou Ponte USB)</div>
+            <div class="card-sub" style="margin-bottom:8px;">Configuração do Hardware (Arduino Uno + Ponte USB)</div>
             <p style="font-size:13px;color:var(--muted);margin-bottom:10px;line-height:1.5;">
                 Use <code>SENSOR_ID = <span th:text="${sensor.id}">1</span></code> e a chave abaixo em <code>API_KEY</code>
-                no firmware do ESP32 (Wi-Fi) ou na ponte USB (<code>sdae_usb_bridge.py</code>).
+                na ponte USB (<code>sdae_usb_bridge.py</code>) do Arduino Uno.<br>
+                Ligação no Arduino Uno: HW-201 (<code>VCC → 5V · GND → GND · OUT → Pino D2</code>) · Buzzer de Alarme Sonoro (<code>Positivo → Pino D8 · Negativo → GND</code>).
             </p>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                 <input type="text" id="campoApiKey" readonly th:value="${sensor.apiKey}"
@@ -165,7 +166,7 @@
     setInterval(()=>{const el=document.getElementById('clk');if(el)el.textContent=new Date().toLocaleTimeString('pt-BR');},1000);
     (()=>{const d=new Date();const el=document.getElementById('fdate');if(el)el.textContent=d.toLocaleDateString('pt-BR',{day:'2-digit',month:'long',year:'numeric'});})();
 
-    // Copiar e rotacionar chave de API do ESP32
+    // Copiar e rotacionar chave de API da ponte USB
     (() => {
         const btn = document.getElementById('btnCopiarApiKey');
         const btnRot = document.getElementById('btnRotacionarApiKey');
@@ -183,7 +184,7 @@
         }
         if (btnRot && campo) {
             btnRot.addEventListener('click', async () => {
-                if (!confirm('Gerar uma nova Chave de API? A chave anterior deixará de funcionar imediatamente no ESP32.')) return;
+                if (!confirm('Gerar uma nova Chave de API? A chave anterior deixará de funcionar imediatamente na ponte USB.')) return;
                 const sensorId = btnRot.dataset.sensorId;
                 try {
                     btnRot.disabled = true;
@@ -193,7 +194,7 @@
                         if (cmdUsb) {
                             cmdUsb.textContent = `python esp32/ponte_usb/sdae_usb_bridge.py --sensor-id ${sensorId} --api-key ${resp.apiKey}`;
                         }
-                        alert('Nova Chave de API gerada! Atualize o ESP32 ou a ponte USB.');
+                        alert('Nova Chave de API gerada! Atualize a ponte USB do Arduino Uno.');
                     }
                 } catch (err) {
                     alert('Erro ao rotacionar chave: ' + (err.message || err));
