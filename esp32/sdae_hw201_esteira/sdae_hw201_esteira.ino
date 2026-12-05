@@ -74,7 +74,7 @@ const char* API_KEY   = "REDACTED_API_KEY";
 const int ESTADO_DETECCAO = LOW;
 
 // Intervalo mínimo entre detecções (filtro contra trepidações da esteira)
-const unsigned long DEBOUNCE_MS = 35; // 35ms (resposta rápida para peças em movimento)
+const unsigned long DEBOUNCE_MS = 150; // 150ms (evita contagem dupla na mesma peça)
 
 // ── 5. TEMPOS E AMOSTRAGEM ──────────────────────────────────────────────
 const unsigned long INTERVALO_LEITURA_MS = 2;    // Lê o pino a cada 2ms (500Hz)
