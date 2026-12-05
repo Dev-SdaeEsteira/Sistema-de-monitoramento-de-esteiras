@@ -38,18 +38,21 @@
   #include <HTTPClient.h>
   #define PLACA_NOME "ESP32"
   #define TEM_WIFI 1
-  const int PINO_HW201 = 18;
+  const int PINO_HW201  = 18;
+  const int PINO_BUZZER = 19;
 #elif defined(ESP8266)
   #include <ESP8266WiFi.h>
   #include <ESP8266HTTPClient.h>
   #define PLACA_NOME "ESP8266"
   #define TEM_WIFI 1
-  const int PINO_HW201 = 4;
+  const int PINO_HW201  = 4;
+  const int PINO_BUZZER = 5;
 #else
   // Arduino Uno, Nano, Mega, Leonardo
   #define PLACA_NOME "Arduino (USB Serial)"
   #define TEM_WIFI 0
-  const int PINO_HW201 = 2;
+  const int PINO_HW201  = 2;
+  const int PINO_BUZZER = 8;
 #endif
 
 // ── 1. CONFIGURAÇÃO DA REDE WI-FI (Apenas ESP32/ESP8266) ────────────────
@@ -61,8 +64,8 @@ const char* SERVER_HOST = "10.86.198.62";
 const int   SERVER_PORT = 8080;
 
 // ── 3. IDENTIFICAÇÃO DO SENSOR ──────────────────────────────────────────
-const long  SENSOR_ID = 8;
-const char* API_KEY   = "c90fd7a9-9a5c-4e78-a8a7-b6b9889443c1";
+const long  SENSOR_ID = 1;
+const char* API_KEY   = "7a1c65e0-c45e-4030-a175-6672e19b27dc";
 
 // ── 4. PARÂMETROS DO HW-201 ─────────────────────────────────────────────
 // No HW-201 com LM393:
@@ -164,6 +167,13 @@ void enviarTelemetria() {
     Serial.print(" | Total pecas: ");
     Serial.println(totalPulsos);
 
+    // Alerta sonoro no buzzer quando a esteira está parada (15s sem peças)
+    if (esteiraParada) {
+        tone(PINO_BUZZER, 2000, 200); // Bipe de 200ms a cada envio
+    } else {
+        noTone(PINO_BUZZER);
+    }
+
     // Monta payload nativo HW-201 + compatível com o backend SDAE
     // pulsoDetectado: se houve peças passando nesta janela
     // pulsosNaJanela: quantidade exata de peças detectadas nesta janela
@@ -247,6 +257,8 @@ void setup() {
 
     // Configura pino do HW-201 como entrada com resistor de pull-up interno
     pinMode(PINO_HW201, INPUT_PULLUP);
+    pinMode(PINO_BUZZER, OUTPUT);
+    digitalWrite(PINO_BUZZER, LOW);
 
     estadoAnteriorPino = digitalRead(PINO_HW201);
     objetoPresenteAgora = (estadoAnteriorPino == ESTADO_DETECCAO);
