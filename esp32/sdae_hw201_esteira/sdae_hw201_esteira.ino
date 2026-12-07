@@ -64,8 +64,8 @@ const char* SERVER_HOST = "10.86.198.62";
 const int   SERVER_PORT = 8080;
 
 // ── 3. IDENTIFICAÇÃO DO SENSOR ──────────────────────────────────────────
-const long  SENSOR_ID = 1;
-const char* API_KEY   = "7a1c65e0-c45e-4030-a175-6672e19b27dc";
+const long  SENSOR_ID = 8;
+const char* API_KEY   = "c90fd7a9-9a5c-4e78-a8a7-b6b9889443c1";
 
 // ── 4. PARÂMETROS DO HW-201 ─────────────────────────────────────────────
 // No HW-201 com LM393:
