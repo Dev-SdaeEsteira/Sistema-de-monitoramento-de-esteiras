@@ -147,11 +147,21 @@ public class Sensor {
     public String getDescricao()               { return descricao; }
     public void setDescricao(String d)         { this.descricao = d; }
 
+    @Transient
+    @JsonIgnore
+    private boolean tipoInformado;
+
+    @Transient
+    @JsonIgnore
+    private boolean statusInformado;
+
     public String getTipo()                    { return tipo != null ? tipo : "Laser + LDR"; }
-    public void setTipo(String tipo)           { this.tipo = tipo; }
+    public void setTipo(String tipo)           { this.tipo = tipo; this.tipoInformado = (tipo != null && !tipo.isBlank()); }
+    public boolean isTipoInformado()           { return tipoInformado; }
 
     public String getStatus()                  { return status != null ? status : "ATIVO"; }
-    public void setStatus(String status)       { this.status = status; }
+    public void setStatus(String status)       { this.status = status; this.statusInformado = (status != null && !status.isBlank()); }
+    public boolean isStatusInformado()         { return statusInformado; }
 
     public Double getLeituraAtual()            { return leituraAtual; }
     public void setLeituraAtual(Double l)      { this.leituraAtual = l; }

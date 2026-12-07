@@ -106,6 +106,8 @@
                         <label class="form-label" for="tipo">Tipo de Sensor <span>*</span></label>
                         <select class="form-select" id="tipo" th:field="*{tipo}" required>
                             <option value="HW-201 (Infravermelho IR)">HW-201 (Infravermelho IR — Obstáculo/Peças)</option>
+                            <option value="MPU-6050 (Acelerômetro + Giroscópio)">MPU-6050 (Acelerômetro + Giroscópio)</option>
+                            <option value="Laser + LDR">Laser + LDR (Feixe Óptico)</option>
                         </select>
                     </div>
 
@@ -140,7 +142,7 @@
             <p style="font-size:13px;color:var(--muted);margin-bottom:10px;line-height:1.5;">
                 Use <code>SENSOR_ID = <span th:text="${sensor.id}">1</span></code> e a chave abaixo em <code>API_KEY</code>
                 na ponte USB (<code>sdae_usb_bridge.py</code>) do Arduino Uno.<br>
-                Ligação no Arduino Uno: HW-201 (<code>VCC → 5V · GND → GND · OUT → Pino D2</code>) · Buzzer de Alarme Sonoro (<code>Positivo → Pino D8 · Negativo → GND</code>).
+                Ligação no Arduino Uno: HW-201 (<code>VCC → 5V · GND → GND · OUT → Pino D2</code>) · Buzzer de Alarme Sonoro (<code>Pino D8 → driver NPN BC547 + 1 kΩ + 1N4148</code> ou resistor série <code>150–220 Ω</code> em piezo passivo).
             </p>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                 <input type="text" id="campoApiKey" readonly th:value="${sensor.apiKey}"

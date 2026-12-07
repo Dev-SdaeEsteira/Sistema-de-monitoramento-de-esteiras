@@ -12,7 +12,11 @@ import java.time.LocalDateTime;
  * Endpoint: POST /api/sensores/{id}/leitura
  */
 @Entity
-@Table(name = "leituras_historico")
+@Table(name = "leituras_historico", indexes = {
+        @Index(name = "idx_lh_data_hora", columnList = "data_hora"),
+        @Index(name = "idx_lh_sensor_data", columnList = "sensor_id, data_hora"),
+        @Index(name = "idx_lh_esteira_data", columnList = "esteira_id, data_hora")
+})
 public class LeituraHistorico {
 
     @Id
@@ -42,6 +46,10 @@ public class LeituraHistorico {
     // Pulso detectado neste ciclo
     @Column(name = "pulso_detectado")
     private Boolean pulsoDetectado = false;
+
+    // Quantidade real de peças/pulsos contabilizados nesta janela
+    @Column(name = "pulsos_na_janela")
+    private Integer pulsosNaJanela = 0;
 
     // Estado da esteira no momento da leitura
     @Enumerated(EnumType.STRING)
@@ -139,6 +147,9 @@ public class LeituraHistorico {
 
     public Boolean getPulsoDetectado()         { return pulsoDetectado; }
     public void setPulsoDetectado(Boolean p)   { this.pulsoDetectado = p; }
+
+    public Integer getPulsosNaJanela()         { return pulsosNaJanela; }
+    public void setPulsosNaJanela(Integer p)   { this.pulsosNaJanela = p != null ? p : 0; }
 
     public EstadoEsteira getEstadoEsteira()    { return estadoEsteira; }
     public void setEstadoEsteira(EstadoEsteira e) { this.estadoEsteira = e; }

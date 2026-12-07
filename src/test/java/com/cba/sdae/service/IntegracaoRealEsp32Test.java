@@ -230,4 +230,18 @@ class IntegracaoRealEsp32Test extends BaseIntegrationTest {
         assertThat(sensorAtualizado.getLaserDetectado()).isTrue();
         assertThat(sensorAtualizado.getQuantidadePulsos()).isEqualTo(1L);
     }
+
+    @Test
+    @DisplayName("TESTE 7: Deve permitir restaurar stopTimeoutSeconds de volta para o padrão 15s")
+    void teste7_restaurarTimeoutPadrao15s_deveAtualizarCorretamente() {
+        Esteira edicao = new Esteira("Esteira 01", "Linha de Produção Principal", true);
+        edicao.setId(esteira.getId());
+        edicao.setStopTimeoutSeconds(15);
+        edicao.setOfflineTimeoutSeconds(15);
+        esteiraService.salvar(edicao);
+
+        Esteira atualizada = esteiraRepository.findById(esteira.getId()).orElseThrow();
+        assertThat(atualizada.getStopTimeoutSeconds()).isEqualTo(15);
+        assertThat(atualizada.getOfflineTimeoutSeconds()).isEqualTo(15);
+    }
 }

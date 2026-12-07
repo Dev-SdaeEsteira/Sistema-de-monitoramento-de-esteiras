@@ -1,11 +1,11 @@
 /* =========================================================================
    SDAE — Firmware para Sensor de Obstáculo Infravermelho HW-201
-   Compatível com: ESP32 (Wi-Fi + USB Serial) e Arduino Uno/Nano (USB Serial)
+   Compatível com: Arduino Uno/Nano (USB Serial) e ESP32 (USB Serial ou Wi-Fi)
    =========================================================================
    Objetivo do Hardware:
      Módulo HW-201 (Emissor + Receptor IR com comparador LM393).
-     Detecta a passagem de peças ou marcas na esteira transportadora.
-     
+     Detecta a passagem de peças ou obstruções na esteira transportadora.
+
      Quando um objeto passa na frente do sensor:
        - O LED indicador verde do módulo ACENDE.
        - A saída OUT vai para nível lógico LOW (0V).
@@ -13,279 +13,311 @@
        - O LED indicador verde do módulo APAGA.
        - A saída OUT fica em nível lógico HIGH.
 
-   Estados da Esteira (SDAE):
-     - ESTEIRA EM FUNCIONAMENTO (RUNNING): Peças/pulsos passando periodicamente.
-     - ESTEIRA PARADA (STOPPED): Sem pulsos pelo tempo configurado (ex: 15s).
+   Segurança Elétrica e Ligações Físicas:
+     No Arduino Uno / Nano (USB Serial — padrão recomendado para demonstração):
+       HW-201:
+         VCC -----> 5V (adicione capacitores de desacoplamento 100uF + 100nF em VCC-GND)
+         GND -----> GND
+         OUT -----> Pino D2 (Digital 2)
+       Buzzer (Alarme Sonoro):
+         ⚠️ NÃO ligue buzzer magnético diretamente ao pino digital!
+         Use um transistor NPN (BC547/2N2222) com resistor de base 1 kΩ no Pino D8
+         e diodo de roda livre 1N4148 em antiparalelo na bobina (ou resistor série
+         de 150–220 Ω se for buzzer piezoelétrico puramente passivo).
 
-   Ligações Físicas:
      No ESP32:
-       VCC -----> 3V3 (⚠️ NÃO ligue no 5V para proteger as portas do ESP32)
-       GND -----> GND
-       OUT -----> GPIO 18 (ou 19, 23)
+       HW-201:
+         VCC -----> 3V3 (ou 5V com divisor resistivo 10 kΩ / 20 kΩ no pino OUT;
+                    ⚠️ NUNCA injete 5V diretamente no GPIO 18!)
+         GND -----> GND
+         OUT -----> GPIO 18
+       Buzzer:
+         GPIO 19 -> Driver com transistor NPN (BC547) + 1 kΩ + diodo 1N4148.
 
-     No Arduino Uno / Nano:
-       VCC -----> 5V ou 3.3V
-       GND -----> GND
-       OUT -----> Pino D2 (Digital 2)
-
-   Ajuste do Trimpot (Potenciômetro azul no módulo):
-     Gire com uma chave de fenda pequena até o LED verde acender quando o
-     objeto estiver a ~5 a 15 cm e apagar quando não houver nada na frente.
+     Proteção Óptica (Bancada / Ambiente Iluminado):
+       Instale um pequeno tubo/carenagem preta fosca ao redor do emissor e
+       receptor IR do HW-201 para evitar saturação por refletores ou luz solar.
+       Ajuste o trimpot azul para detectar objetos a ~5–15 cm sem falso disparo.
    ========================================================================= */
 
+// ── MODO DE TRANSPORTE EXCLUSIVO (evita contagem duplicada USB + Wi-Fi) ─
+// 0 = Cabo USB Serial via sdae_usb_bridge.py (Padrão: Arduino Uno/Nano)
+// 1 = Envio direto via Wi-Fi HTTP POST (Somente ESP32; requer arquivo secrets.h)
+#define MODO_TRANSPORTE_WIFI 0
+
+// ── TIPO DE BUZZER NA BANCADA (Pino D8 no Arduino Uno) ──────────────────
+// 1 = Buzzer PASSIVO (usa tone() em 2 kHz)
+// 0 = Buzzer ATIVO 5V (usa pulso digital HIGH/LOW não-bloqueante de 180 ms)
+#define BUZZER_PASSIVO 1
+
 #if defined(ESP32)
-  #include <WiFi.h>
-  #include <HTTPClient.h>
+  #include <esp_task_wdt.h>
   #define PLACA_NOME "ESP32"
-  #define TEM_WIFI 1
-  const int PINO_HW201  = 18;
-  const int PINO_BUZZER = 19;
+  const uint8_t PINO_HW201  = 18;
+  const uint8_t PINO_BUZZER = 19;
+  #if MODO_TRANSPORTE_WIFI
+    #include <WiFi.h>
+    #include <HTTPClient.h>
+    // Copie secrets.example.h para secrets.h e preencha suas credenciais locais
+    #include "secrets.h"
+  #endif
 #elif defined(ESP8266)
-  #include <ESP8266WiFi.h>
-  #include <ESP8266HTTPClient.h>
   #define PLACA_NOME "ESP8266"
-  #define TEM_WIFI 1
-  const int PINO_HW201  = 4;
-  const int PINO_BUZZER = 5;
+  const uint8_t PINO_HW201  = 4;
+  const uint8_t PINO_BUZZER = 5;
+  #if MODO_TRANSPORTE_WIFI
+    #include <ESP8266WiFi.h>
+    #include <ESP8266HTTPClient.h>
+    #include "secrets.h"
+  #endif
 #else
-  // Arduino Uno, Nano, Mega, Leonardo
-  #define PLACA_NOME "Arduino (USB Serial)"
-  #define TEM_WIFI 0
-  const int PINO_HW201  = 2;
-  const int PINO_BUZZER = 8;
+  // Arduino Uno / Nano (ATmega328P — alvo principal do SDAE)
+  #include <avr/wdt.h>
+  #define PLACA_NOME "Arduino Uno (USB Serial)"
+  const uint8_t PINO_HW201  = 2;
+  const uint8_t PINO_BUZZER = 8;
 #endif
 
-// ── 1. CONFIGURAÇÃO DA REDE WI-FI (Apenas ESP32/ESP8266) ────────────────
-const char* WIFI_SSID     = "NOME_DA_SUA_REDE";
-const char* WIFI_PASSWORD = "SENHA_DA_SUA_REDE";
+// ── 1. PARÂMETROS DO SENSOR HW-201 E FILTRAGEM ANTI-RUÍDO ───────────────
+// No HW-201 com LM393: LOW (0) = Objeto detectado | HIGH (1) = Livre
+const uint8_t ESTADO_DETECCAO          = LOW;
 
-// ── 2. CONFIGURAÇÃO DO SERVIDOR (Spring Boot) ───────────────────────────
-const char* SERVER_HOST = "10.86.198.62";
-const int   SERVER_PORT = 8080;
+// Amostragem a 500 Hz (2 ms) + filtro de estabilidade de 5 amostras (10 ms)
+// Rejeita ruídos EMI do motor sem bloquear a borda de liberação de peças rápidas
+const unsigned long INTERVALO_LEITURA_MS = 2;
+const uint8_t AMOSTRAS_CONFIRMACAO       = 5;
 
-// ── 3. IDENTIFICAÇÃO DO SENSOR ──────────────────────────────────────────
-const long  SENSOR_ID = 8;
-const char* API_KEY   = "REDACTED_API_KEY";
+// Cooldown mínimo entre entradas consecutivas de peças (aplicado só na borda de entrada)
+const unsigned long COOLDOWN_PECA_MS     = 80;
 
-// ── 4. PARÂMETROS DO HW-201 ─────────────────────────────────────────────
-// No HW-201 com LM393:
-// LOW  (0) = Objeto detectado (LED verde aceso)
-// HIGH (1) = Desobstruído
-const int ESTADO_DETECCAO = LOW;
+// ── 2. TEMPOS DE TELEMETRIA E SINCRONIZAÇÃO ─────────────────────────────
+const unsigned long INTERVALO_ENVIO_MS   = 1000;  // Heartbeat a cada 1s
+const unsigned long ENVIO_MIN_MS         = 100;   // Envio rápido após passagem/mudança
+const unsigned long SYNC_HOST_TIMEOUT_MS = 10000; // 10s sem retorno da ponte -> fallback autônomo
+const unsigned long DURACAO_BIPE_MS      = 180;   // Duração de cada bipe de parada
+unsigned long stopTimeoutMs              = 15000; // Padrão 15s (atualizado via SDAE_TIMEOUT)
 
-// Intervalo mínimo entre detecções (filtro contra trepidações da esteira)
-const unsigned long DEBOUNCE_MS = 150; // 150ms (evita contagem dupla na mesma peça)
-
-// ── 5. TEMPOS E AMOSTRAGEM ──────────────────────────────────────────────
-const unsigned long INTERVALO_LEITURA_MS = 2;    // Lê o pino a cada 2ms (500Hz)
-const unsigned long INTERVALO_ENVIO_MS   = 1000; // Envia telemetria de heartbeat a cada 1s
-const unsigned long ENVIO_MIN_MS         = 80;   // Envio imediato ao detectar/liberar peça (mín. 80ms)
-unsigned long stopTimeoutMs              = 15000; // Padrão 15s sem pulsos = Esteira Parada (atualizado pelo sistema)
-
-// ── VARIÁVEIS DE ESTADO ─────────────────────────────────────────────────
+// ── 3. VARIÁVEIS DE ESTADO (ZERO ALOCAÇÃO DINÂMICA NA SRAM) ─────────────
 unsigned long ultimoTempoLeitura = 0;
 unsigned long ultimoTempoEnvio   = 0;
 unsigned long tempoUltimoPulso   = 0;
-unsigned long tempoUltimaTrans   = 0;
+unsigned long ultimoPulsoAceito  = 0;
+unsigned long ultimoSyncHostMs   = 0;
+unsigned long fimBipeBuzzerMs    = 0;
+bool buzzerAtivoLigado           = false;
 
-int estadoAnteriorPino = HIGH;
-bool objetoPresenteAgora = false;
-bool pulsoDetectadoNestaJanela = false;
+bool recebeuPrimeiroPulso   = false;
+uint8_t estadoEstavelPino   = HIGH;
+uint8_t ultimoBrutoPino     = HIGH;
+uint8_t contadorEstavel     = 0;
+
+bool objetoPresenteAgora    = false;
 bool estadoMudouNestaJanela = false;
-unsigned int pulsosNaJanela = 0;
-unsigned long totalPulsos = 0;
+uint16_t pulsosPendentes    = 0;     // Preservado até confirmação de envio (zero perda)
+unsigned long totalPulsos   = 0;
 
-// ── CONEXÃO WI-FI ───────────────────────────────────────────────────────
-void conectarWifi() {
-#if TEM_WIFI
-    if (WiFi.status() == WL_CONNECTED) return;
+// Sincronização com o back-end via Ponte USB
+bool sincronizadoComSistema = false;
+bool modoManutencao         = false;
+bool backendEmParada        = false;
 
-    Serial.print("[WiFi] Conectando a ");
-    Serial.print(WIFI_SSID);
+// Buffers estáticos (evitam fragmentação de heap em Arduino Uno com 2 KB SRAM)
+char payloadBuf[160];
+char bufferCmdSerial[48];
+uint8_t indiceCmdSerial = 0;
 
-    WiFi.disconnect();
-    WiFi.mode(WIFI_STA);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-
-    int tentativas = 0;
-    while (WiFi.status() != WL_CONNECTED && tentativas < 20) {
-        delay(300);
-        Serial.print(".");
-        tentativas++;
-    }
-    Serial.println();
-
-    if (WiFi.status() == WL_CONNECTED) {
-        Serial.print("[WiFi] Conectado! IP da placa: ");
-        Serial.println(WiFi.localIP());
-    } else {
-        Serial.println("[WiFi] Falha na conexao. Tentando novamente na proxima janela...");
-    }
+// ── 4. WATCHDOG TIMER (AUTORRECUPERAÇÃO CONTRA TRAVAMENTOS) ─────────────
+void inicializarWatchdog() {
+#if defined(ESP32)
+  #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+    esp_task_wdt_config_t wdtCfg = {
+        .timeout_ms = 5000,
+        .idle_core_mask = 0,
+        .trigger_panic = true
+    };
+    esp_task_wdt_reconfigure(&wdtCfg);
+    esp_task_wdt_add(NULL);
+  #else
+    esp_task_wdt_init(5, true);
+    esp_task_wdt_add(NULL);
+  #endif
+#elif defined(ESP8266)
+    ESP.wdtEnable(5000);
+#else
+    wdt_enable(WDTO_4S);
 #endif
 }
 
-// ── LEITURA DO HW-201 E DETECÇÃO DE PEÇAS ──────────────────────────────
-void verificarSensor() {
-    int leituraAtual = digitalRead(PINO_HW201);
-    objetoPresenteAgora = (leituraAtual == ESTADO_DETECCAO);
+inline void alimentarWatchdog() {
+#if defined(ESP32)
+    esp_task_wdt_reset();
+#elif defined(ESP8266)
+    ESP.wdtFeed();
+#else
+    wdt_reset();
+#endif
+}
 
-    unsigned long agora = millis();
+// ── 5. RECONEXÃO WI-FI NÃO-BLOQUEANTE (SOMENTE SE MODO_TRANSPORTE_WIFI=1)
+#if (defined(ESP32) || defined(ESP8266)) && MODO_TRANSPORTE_WIFI
+unsigned long ultimaTentativaWifiMs = 0;
+const unsigned long RETRY_WIFI_MS   = 5000;
 
-    // Detecta transição de SEM OBJETO (HIGH) <-> COM OBJETO (LOW)
-    if (leituraAtual != estadoAnteriorPino) {
-        if ((agora - tempoUltimaTrans) >= DEBOUNCE_MS) {
-            tempoUltimaTrans = agora;
-            estadoAnteriorPino = leituraAtual;
-            estadoMudouNestaJanela = true;
+void manterWifiNaoBloqueante(unsigned long agora) {
+    if (WiFi.status() == WL_CONNECTED) return;
+    if (ultimaTentativaWifiMs == 0 || (agora - ultimaTentativaWifiMs) >= RETRY_WIFI_MS) {
+        ultimaTentativaWifiMs = agora;
+        WiFi.mode(WIFI_STA);
+        WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+        Serial.println(F("[WiFi] Tentando conectar em segundo plano..."));
+    }
+}
+#endif
 
-            if (objetoPresenteAgora) {
-                // Peça acabou de entrar na frente do sensor!
-                pulsoDetectadoNestaJanela = true;
-                pulsosNaJanela++;
+// ── 6. LEITURA DO HW-201 COM GLITCH FILTER + DEBOUNCE POR BORDA ─────────
+void verificarSensor(unsigned long agora) {
+    uint8_t leituraBruta = (uint8_t)digitalRead(PINO_HW201);
+
+    if (leituraBruta == ultimoBrutoPino) {
+        if (contadorEstavel < AMOSTRAS_CONFIRMACAO) {
+            contadorEstavel++;
+        }
+    } else {
+        ultimoBrutoPino = leituraBruta;
+        contadorEstavel = 1;
+    }
+
+    // Só aceita transição após 10 ms contínuos estáveis (filtra ruído EMI / trepidação)
+    if (contadorEstavel >= AMOSTRAS_CONFIRMACAO && leituraBruta != estadoEstavelPino) {
+        estadoEstavelPino      = leituraBruta;
+        objetoPresenteAgora    = (estadoEstavelPino == ESTADO_DETECCAO);
+        estadoMudouNestaJanela = true;
+
+        // Cooldown aplicado apenas na borda de entrada de peça (não mascara a liberação!)
+        if (objetoPresenteAgora) {
+            if (!recebeuPrimeiroPulso || (agora - ultimoPulsoAceito) >= COOLDOWN_PECA_MS) {
+                recebeuPrimeiroPulso = true;
+                ultimoPulsoAceito    = agora;
+                tempoUltimoPulso     = agora;
+                pulsosPendentes++;
                 totalPulsos++;
-                tempoUltimoPulso = agora;
 
-                Serial.print(">>> [PECA DETECTADA] Total: ");
+                Serial.print(F(">>> [PECA DETECTADA] Total: "));
                 Serial.println(totalPulsos);
             }
         }
     }
 }
 
-// ── SINCRONIZAÇÃO DE ESTADO COM O BACKEND (Ponte USB) ──────────────────
-bool sincronizadoComSistema = false;
-bool modoManutencao         = false;
-bool backendEmParada        = false;
+// ── 7. CONTROLE DO BUZZER (PASSIVO OU ATIVO, 100% NÃO-BLOQUEANTE) ───────
+void desligarBuzzer() {
+#if BUZZER_PASSIVO
+    noTone(PINO_BUZZER);
+#endif
+    digitalWrite(PINO_BUZZER, LOW);
+    buzzerAtivoLigado = false;
+}
 
-// ── ENVIO DE TELEMETRIA AO SERVIDOR SPRING BOOT ────────────────────────
-void enviarTelemetria() {
-    unsigned long agora = millis();
-    unsigned long tempoSemPulsos = (tempoUltimoPulso > 0) ? (agora - tempoUltimoPulso) : agora;
+void dispararBipeBuzzer(unsigned long agora) {
+#if BUZZER_PASSIVO
+    tone(PINO_BUZZER, 2000, DURACAO_BIPE_MS);
+#else
+    digitalWrite(PINO_BUZZER, HIGH);
+    buzzerAtivoLigado = true;
+    fimBipeBuzzerMs   = agora + DURACAO_BIPE_MS;
+#endif
+}
+
+void atualizarBuzzer(bool esteiraParada, unsigned long agora) {
+    if (!modoManutencao && esteiraParada) {
+        dispararBipeBuzzer(agora);
+    } else {
+        desligarBuzzer();
+    }
+}
+
+void manterBuzzerNaoBloqueante(unsigned long agora) {
+#if !BUZZER_PASSIVO
+    if (buzzerAtivoLigado && (long)(agora - fimBipeBuzzerMs) >= 0) {
+        digitalWrite(PINO_BUZZER, LOW);
+        buzzerAtivoLigado = false;
+    }
+#else
+    (void)agora;
+#endif
+}
+
+// ── 8. ENVIO DE TELEMETRIA (USB SERIAL OU WI-FI EXCLUSIVO) ──────────────
+void enviarTelemetria(unsigned long agora) {
+    // Se a ponte USB desconectar por >10s, retoma controle autônomo local do buzzer
+    if (sincronizadoComSistema && (agora - ultimoSyncHostMs) > SYNC_HOST_TIMEOUT_MS) {
+        sincronizadoComSistema = false;
+        Serial.println(F("[SISTEMA] Timeout de sincronizacao USB — fallback local ativo."));
+    }
+
+    unsigned long tempoSemPulsos = recebeuPrimeiroPulso ? (agora - tempoUltimoPulso) : agora;
     bool esteiraParadaLocal = (tempoSemPulsos >= stopTimeoutMs);
     bool esteiraParada = sincronizadoComSistema ? backendEmParada : esteiraParadaLocal;
 
-    // Relatório amigável no Monitor Serial
-    Serial.println("----------------------------------------------");
-    Serial.print("Status: ");
-    if (modoManutencao) {
-        Serial.print("[MANUTENCAO]");
-    } else {
-        Serial.print(esteiraParada ? "[PARADA]" : "[EM FUNCIONAMENTO]");
-    }
-    Serial.print(" | Objeto presente: ");
-    Serial.print(objetoPresenteAgora ? "SIM" : "NAO");
-    Serial.print(" | Pulsos janela: ");
-    Serial.print(pulsosNaJanela);
-    Serial.print(" | Total pecas: ");
-    Serial.println(totalPulsos);
+    atualizarBuzzer(esteiraParada, agora);
 
-    // Alerta sonoro no buzzer: silenciado em MANUTENCAO; sincronizado com o backend quando conectado
-    if (!modoManutencao && esteiraParada) {
-        tone(PINO_BUZZER, 2000, 200); // Bipe de 200ms a cada envio
-    } else {
-        noTone(PINO_BUZZER);
-    }
+    bool houvePulso = (pulsosPendentes > 0);
+    snprintf(
+        payloadBuf, sizeof(payloadBuf),
+        "{\"pulsoDetectado\":%s,\"pulsosNaJanela\":%u,\"objetoDetectado\":%s,\"laserDetectado\":%s,\"valorLdr\":%d}",
+        houvePulso ? "true" : "false",
+        pulsosPendentes,
+        objetoPresenteAgora ? "true" : "false",
+        objetoPresenteAgora ? "false" : "true",
+        objetoPresenteAgora ? 100 : 900
+    );
 
-    // Monta payload nativo HW-201 + compatível com o backend SDAE
-    // pulsoDetectado: se houve peças passando nesta janela
-    // pulsosNaJanela: quantidade exata de peças detectadas nesta janela
-    // objetoDetectado: true se há peça/obstáculo na frente do sensor IR neste instante
-    // laserDetectado: true se o caminho está livre (compatibilidade com sensores ópticos)
-    String payload = "{";
-    payload += "\"pulsoDetectado\":";
-    payload += (pulsoDetectadoNestaJanela ? "true," : "false,");
-    payload += "\"pulsosNaJanela\":";
-    payload += String(pulsosNaJanela) + ",";
-    payload += "\"objetoDetectado\":";
-    payload += (objetoPresenteAgora ? "true," : "false,");
-    payload += "\"laserDetectado\":";
-    payload += (objetoPresenteAgora ? "false," : "true,");
-    payload += "\"valorLdr\":";
-    payload += String(objetoPresenteAgora ? 100 : 900);
-    payload += "}";
-
-    // Linha especial para leitura via cabo USB (sdae_usb_bridge.py)
-    Serial.print("SDAE_JSON:");
-    Serial.println(payload);
-
-#if TEM_WIFI
-    // Se a placa tiver Wi-Fi (ESP32), envia direto via HTTP POST
+#if (defined(ESP32) || defined(ESP8266)) && MODO_TRANSPORTE_WIFI
+    // Modo Wi-Fi exclusivo (não emite SDAE_JSON para evitar contagem duplicada com a ponte USB)
     if (WiFi.status() != WL_CONNECTED) {
-        conectarWifi();
-        if (WiFi.status() != WL_CONNECTED) {
-            Serial.println("[HTTP] Wi-Fi desconectado. Telemetria pendente.");
-            pulsoDetectadoNestaJanela = false;
-            pulsosNaJanela = 0;
-            return;
-        }
+        Serial.println(F("[HTTP] Wi-Fi desconectado — pulsos preservados para reenvio."));
+        return;
     }
 
     HTTPClient http;
-    String url = String("http://") + SERVER_HOST + ":" + SERVER_PORT
-                 + "/api/sensores/" + String(SENSOR_ID) + "/leitura";
+    char urlBuf[128];
+    snprintf(urlBuf, sizeof(urlBuf), "http://%s:%d/api/sensores/%ld/leitura",
+             SERVER_HOST, SERVER_PORT, SENSOR_ID);
 
-    http.begin(url);
-    http.setTimeout(2500);
+  #if defined(ESP8266)
+    WiFiClient wifiClient;
+    http.begin(wifiClient, urlBuf);
+  #else
+    http.begin(urlBuf);
+  #endif
+    http.setTimeout(1500);
     http.addHeader("Content-Type", "application/json");
     http.addHeader("X-API-Key", API_KEY);
 
-    int httpCode = http.POST(payload);
-
-    if (httpCode > 0) {
-        Serial.print("[HTTP] Enviado com sucesso (Codigo ");
-        Serial.print(httpCode);
-        Serial.println(")");
-    } else {
-        Serial.print("[HTTP] Erro ao enviar: ");
-        Serial.println(http.errorToString(httpCode).c_str());
-    }
-
+    int httpCode = http.POST((uint8_t*)payloadBuf, strlen(payloadBuf));
     http.end();
-#endif
 
-    // Reseta janela para a próxima rodada
-    pulsoDetectadoNestaJanela = false;
-    estadoMudouNestaJanela = false;
-    pulsosNaJanela = 0;
-}
-
-// ── SETUP ───────────────────────────────────────────────────────────────
-void setup() {
-    Serial.begin(115200);
-    delay(1000);
-
-    Serial.println("\n==============================================");
-    Serial.println("  SDAE — Monitoramento de Esteira");
-    Serial.print("  Placa: "); Serial.println(PLACA_NOME);
-    Serial.println("  Sensor de Obstaculo IR: HW-201");
-    Serial.println("==============================================");
-    Serial.print("Pino HW-201: "); Serial.println(PINO_HW201);
-    Serial.print("Sensor ID: "); Serial.println(SENSOR_ID);
-#if TEM_WIFI
-    Serial.print("Servidor: http://"); Serial.print(SERVER_HOST); Serial.print(":"); Serial.println(SERVER_PORT);
+    if (httpCode >= 200 && httpCode < 300) {
+        // Só zera os pulsos acumulados quando o servidor confirma recebimento (HTTP 2xx)
+        pulsosPendentes        = 0;
+        estadoMudouNestaJanela = false;
+    } else {
+        Serial.print(F("[HTTP] Falha (codigo "));
+        Serial.print(httpCode);
+        Serial.println(F(") — pulsos mantidos para proxima tentativa."));
+    }
 #else
-    Serial.println("Modo: Cabo USB Serial (use a ponte Python ou Wi-Fi)");
-#endif
-    Serial.println("==============================================\n");
+    // Modo Ponte USB Serial (sdae_usb_bridge.py)
+    Serial.print(F("SDAE_JSON:"));
+    Serial.println(payloadBuf);
 
-    // Configura pino do HW-201 como entrada com resistor de pull-up interno
-    pinMode(PINO_HW201, INPUT_PULLUP);
-    pinMode(PINO_BUZZER, OUTPUT);
-    digitalWrite(PINO_BUZZER, LOW);
-
-    estadoAnteriorPino = digitalRead(PINO_HW201);
-    objetoPresenteAgora = (estadoAnteriorPino == ESTADO_DETECCAO);
-
-#if TEM_WIFI
-    conectarWifi();
+    pulsosPendentes        = 0;
+    estadoMudouNestaJanela = false;
 #endif
 }
 
-// ── COMANDOS RECEBIDOS PELA SERIAL (SINCRONIZAÇÃO COM O SISTEMA) ────────
-char bufferCmdSerial[40];
-byte indiceCmdSerial = 0;
-
-void verificarComandosSerial() {
+// ── 9. COMANDOS RECEBIDOS PELA SERIAL (SINCRONIZAÇÃO COM O BACK-END) ────
+void verificarComandosSerial(unsigned long agora) {
     while (Serial.available() > 0) {
         char c = (char)Serial.read();
         if (c == '\n' || c == '\r') {
@@ -293,54 +325,101 @@ void verificarComandosSerial() {
                 bufferCmdSerial[indiceCmdSerial] = '\0';
                 if (strncmp(bufferCmdSerial, "SDAE_TIMEOUT:", 13) == 0) {
                     long segs = atol(bufferCmdSerial + 13);
-                    if (segs >= 1 && segs <= 3600) {
-                        stopTimeoutMs = (unsigned long)segs * 1000UL;
-                        Serial.print("[CONFIG] Tempo de parada atualizado para ");
+                    if (segs >= 3 && segs <= 3600) {
+                        stopTimeoutMs    = (unsigned long)segs * 1000UL;
+                        ultimoSyncHostMs = agora;
+                        Serial.print(F("[CONFIG] Timeout de parada: "));
                         Serial.print(segs);
-                        Serial.println("s");
+                        Serial.println(F("s"));
                     }
                 } else if (strncmp(bufferCmdSerial, "SDAE_ESTADO:", 12) == 0) {
-                    const char* estado = bufferCmdSerial + 12;
+                    const char* estado     = bufferCmdSerial + 12;
                     sincronizadoComSistema = true;
-                    if (strcmp(estado, "MAINTENANCE") == 0) {
-                        modoManutencao = true;
-                        backendEmParada = false;
-                        noTone(PINO_BUZZER);
-                    } else if (strcmp(estado, "STOPPED") == 0 || strcmp(estado, "ERROR") == 0) {
-                        modoManutencao = false;
-                        backendEmParada = true;
-                    } else {
-                        modoManutencao = false;
-                        backendEmParada = false;
-                        noTone(PINO_BUZZER);
+                    ultimoSyncHostMs       = agora;
+                    modoManutencao         = (strcmp(estado, "MAINTENANCE") == 0);
+                    backendEmParada        = (strcmp(estado, "STOPPED") == 0 || strcmp(estado, "ERROR") == 0);
+                    if (modoManutencao || !backendEmParada) {
+                        desligarBuzzer();
                     }
-                    Serial.print("[SISTEMA] Estado sincronizado: ");
+                    Serial.print(F("[SISTEMA] Estado sincronizado: "));
                     Serial.println(estado);
+                } else if (strcmp(bufferCmdSerial, "SDAE_PING") == 0) {
+                    ultimoSyncHostMs = agora;
                 }
                 indiceCmdSerial = 0;
             }
         } else if (indiceCmdSerial < sizeof(bufferCmdSerial) - 1) {
             bufferCmdSerial[indiceCmdSerial++] = c;
+        } else {
+            // Descarta linha malformada/longa demais para evitar corrupção do próximo comando
+            indiceCmdSerial = 0;
         }
     }
 }
 
-// ── LOOP PRINCIPAL ──────────────────────────────────────────────────────
-void loop() {
-    verificarComandosSerial();
-    unsigned long agora = millis();
+// ── 10. SETUP ───────────────────────────────────────────────────────────
+void setup() {
+#if !defined(ESP32) && !defined(ESP8266)
+    // Boa prática no AVR/Arduino Uno: desativa WDT imediatamente após reset antes de inicializar
+    wdt_disable();
+#endif
 
-    // 1. Amostragem rápida do pino do sensor (500 vezes por segundo)
-    if (agora - ultimoTempoLeitura >= INTERVALO_LEITURA_MS) {
+    Serial.begin(115200);
+    delay(300);
+
+    pinMode(PINO_HW201, INPUT_PULLUP);
+    pinMode(PINO_BUZZER, OUTPUT);
+    digitalWrite(PINO_BUZZER, LOW);
+
+    estadoEstavelPino   = (uint8_t)digitalRead(PINO_HW201);
+    ultimoBrutoPino     = estadoEstavelPino;
+    objetoPresenteAgora = (estadoEstavelPino == ESTADO_DETECCAO);
+
+    Serial.println(F("\n=============================================="));
+    Serial.println(F("  SDAE — Monitoramento de Esteira (HW-201 IR)"));
+    Serial.print(F("  Placa: ")); Serial.println(F(PLACA_NOME));
+    Serial.print(F("  Pino HW-201: D")); Serial.println(PINO_HW201);
+    Serial.print(F("  Pino Buzzer: D")); Serial.println(PINO_BUZZER);
+#if BUZZER_PASSIVO
+    Serial.println(F("  Buzzer: Passivo (tone 2kHz)"));
+#else
+    Serial.println(F("  Buzzer: Ativo 5V (pulso HIGH/LOW)"));
+#endif
+#if (defined(ESP32) || defined(ESP8266)) && MODO_TRANSPORTE_WIFI
+    Serial.println(F("  Transporte: Wi-Fi HTTP Direto (sem ponte USB)"));
+    manterWifiNaoBloqueante(millis());
+#else
+    Serial.println(F("  Transporte: Cabo USB Serial (sdae_usb_bridge.py)"));
+#endif
+    Serial.println(F("  Watchdog Hardware: ATIVO"));
+    Serial.println(F("==============================================\n"));
+
+    inicializarWatchdog();
+}
+
+// ── 11. LOOP PRINCIPAL (100% NÃO-BLOQUEANTE) ────────────────────────────
+void loop() {
+    alimentarWatchdog();
+
+    unsigned long agora = millis();
+    manterBuzzerNaoBloqueante(agora);
+    verificarComandosSerial(agora);
+
+#if (defined(ESP32) || defined(ESP8266)) && MODO_TRANSPORTE_WIFI
+    manterWifiNaoBloqueante(agora);
+#endif
+
+    // 1. Amostragem rápida do HW-201 (500 Hz) com filtro de estabilidade de 10 ms
+    if ((agora - ultimoTempoLeitura) >= INTERVALO_LEITURA_MS) {
         ultimoTempoLeitura = agora;
-        verificarSensor();
+        verificarSensor(agora);
     }
 
-    // 2. Envio de telemetria: a cada 1s, ou imediatamente quando há detecção/liberação de peça
+    // 2. Envio de telemetria: heartbeat 1s ou disparo imediato (>=100ms) em passagem/mudança
     unsigned long desdeUltimoEnvio = agora - ultimoTempoEnvio;
     if (desdeUltimoEnvio >= INTERVALO_ENVIO_MS ||
-        ((pulsoDetectadoNestaJanela || estadoMudouNestaJanela) && desdeUltimoEnvio >= ENVIO_MIN_MS)) {
+        ((pulsosPendentes > 0 || estadoMudouNestaJanela) && desdeUltimoEnvio >= ENVIO_MIN_MS)) {
         ultimoTempoEnvio = agora;
-        enviarTelemetria();
+        enviarTelemetria(agora);
     }
 }

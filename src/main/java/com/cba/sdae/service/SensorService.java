@@ -132,10 +132,10 @@ public class SensorService {
                     if (sensor.getDescricao() != null && !sensor.getDescricao().isBlank()) {
                         existente.setDescricao(sensor.getDescricao());
                     }
-                    if (sensor.getTipo() != null && !sensor.getTipo().isBlank() && !"Laser + LDR".equals(sensor.getTipo())) {
+                    if (sensor.isTipoInformado()) {
                         existente.setTipo(sensor.getTipo());
                     }
-                    if (sensor.getStatus() != null && !sensor.getStatus().isBlank() && !"ATIVO".equals(sensor.getStatus())) {
+                    if (sensor.isStatusInformado()) {
                         existente.setStatus(sensor.getStatus());
                     }
                 }
@@ -205,7 +205,8 @@ public class SensorService {
                                                    Mpu6050Telemetria mpu,
                                                    Boolean objetoDetectado,
                                                    Integer pulsosNaJanela) {
-        Sensor sensor = sensorRepository.findById(sensorId)
+        // Lock pessimista serializa atualizações concorrentes de contagem e transições do watchdog
+        Sensor sensor = sensorRepository.findByIdForUpdate(sensorId)
                 .orElseThrow(() -> new IllegalArgumentException("Sensor não encontrado: " + sensorId));
 
         Esteira esteira = sensor.getEsteira();
@@ -213,7 +214,8 @@ public class SensorService {
             throw new IllegalStateException("Sensor " + sensorId + " não está vinculado a nenhuma esteira.");
         }
 
-        LocalDateTime agora = timestamp != null ? timestamp : LocalDateTime.now();
+        // Usa sempre o relógio do servidor para watchdog/timeouts (evita dessincronização por clock externo)
+        LocalDateTime agora = LocalDateTime.now();
         boolean teveContatoAntes = sensor.getUltimoContato() != null;
         boolean laserAnterior = Boolean.TRUE.equals(sensor.getLaserDetectado());
         boolean temMpu = mpu != null && mpu.temDados();
@@ -230,7 +232,9 @@ public class SensorService {
         }
 
         boolean pulso;
-        if (pulsoDetectado != null) {
+        if (pulsosNaJanela != null && pulsosNaJanela > 0) {
+            pulso = true;
+        } else if (pulsoDetectado != null) {
             pulso = pulsoDetectado;
         } else if (temMpu && sensorOkMpu) {
             double vibRms = mpu.vibracaoRmsG() != null ? mpu.vibracaoRmsG() : 0.0;
@@ -414,6 +418,8 @@ public class SensorService {
         LeituraHistorico historico = new LeituraHistorico(
                 sensor, esteira, ldr, laser, pulso, esteira.getEstado(), pct, nivelRisco, agora
         );
+        int pulsosHistorico = pulso ? ((pulsosNaJanela != null && pulsosNaJanela > 0) ? pulsosNaJanela : 1) : 0;
+        historico.setPulsosNaJanela(pulsosHistorico);
         if (temMpu) {
             historico.aplicarTelemetriaMpu(mpu);
         }

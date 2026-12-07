@@ -59,7 +59,7 @@ public class RelatoriosController {
     @GetMapping("/exportar-pdf")
     public ResponseEntity<byte[]> exportarPdf() {
         var sensores = sensorService.listarTodos();
-        var alertas  = alertaService.listarTodos();
+        var alertas  = alertaService.listarMaisRecentes(500);
 
         byte[] pdf = pdfService.gerarRelatorio(sensores, alertas);
 

@@ -10,7 +10,7 @@
 ![HW-201](https://img.shields.io/badge/Sensor-HW--201_IR-059669?style=for-the-badge)
 ![Thymeleaf](https://img.shields.io/badge/Thymeleaf-3.1-005F0F?style=for-the-badge&logo=thymeleaf&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)
-![Status](https://img.shields.io/badge/Build-49%2F49_Passando-10B981?style=for-the-badge)
+![Status](https://img.shields.io/badge/Build-53%2F53_Passando-10B981?style=for-the-badge)
 
 <p align="center">
   <strong>Solução ciberfísica integrada para monitoramento contínuo, contagem de peças em tempo real com sensor infravermelho HW-201 no Arduino Uno e detecção automática de paradas e obstruções em esteiras transportadoras industriais.</strong>
@@ -59,8 +59,8 @@ flowchart TD
         UsbBridge["Ponte USB Serial\n(sdae_usb_bridge.py)"]
 
         HW201 -->|"Sinal Digital OUT → Pino D2 (LOW = Peça)"| Arduino
-        Arduino -->|"Disparo sonoro em alertas (D8)"| Buzzer
-        Arduino <-->|"USB Serial (SDAE_JSON / SDAE_ALERTA)"| UsbBridge
+        Arduino -->|"Disparo sonoro protegido (D8 + driver NPN)"| Buzzer
+        Arduino <-->|"USB Serial (SDAE_JSON / SDAE_ESTADO / SDAE_TIMEOUT / SDAE_PING)"| UsbBridge
     end
 
     subgraph Network_Protocol ["Camada de Transporte"]
@@ -117,18 +117,18 @@ O nó de sensoriamento utiliza um **Arduino Uno** conectado ao módulo **HW-201*
 
 | Componente | Função no Sistema | Ligação no Arduino Uno | Especificação Técnica |
 |---|---|---|---|
-| **Arduino Uno** | Leitura do HW-201, debounce, alarme no buzzer e envio via USB Serial | Cabo USB no PC | ATmega328P 16 MHz, 115200 bps Serial |
-| **Sensor Infravermelho HW-201** | Detecção de passagem de peças e obstrução na esteira | `VCC → 5V`, `GND → GND`, `OUT → Pino D2` | Saída digital ativa em `LOW` (alcance ajustável via trimpot: `2–30 cm`) |
-| **Buzzer (Alarme Sonoro)** | Emissão de alerta sonoro local a cada parada ou obstrução | `Positivo → Pino D8`, `Negativo → GND` | Acionado automaticamente em alertas de parada/obstrução |
-| **Ponte USB Serial** | Encaminhamento de telemetria USB e comandos de alerta | Executa no PC | [`esp32/ponte_usb/sdae_usb_bridge.py`](esp32/ponte_usb/sdae_usb_bridge.py) |
+| **Arduino Uno** | Leitura do HW-201, filtro anti-ruído, WDT, alarme no buzzer e envio via USB Serial | Cabo USB no PC | ATmega328P 16 MHz, 115200 bps Serial, Hardware Watchdog (4 s) |
+| **Sensor Infravermelho HW-201** | Detecção de passagem de peças e obstrução na esteira | `VCC → 5V` (com desacoplamento `100 µF + 100 nF`), `GND → GND`, `OUT → Pino D2` | Saída digital ativa em `LOW` (alcance ajustável via trimpot: `2–30 cm`; usar túnel opaco contra luz ambiente) |
+| **Buzzer (Alarme Sonoro)** | Emissão de alerta sonoro local a cada parada ou obstrução | `Pino D8 → driver NPN (BC547) + 1 kΩ + diodo 1N4148` (ou resistor `150–220 Ω` em piezo passivo) | Acionado automaticamente em alertas de parada com fallback autônomo local |
+| **Ponte USB Serial** | Encaminhamento HTTP Keep-Alive com preservação de pulsos e resync periódico | Executa no PC | [`esp32/ponte_usb/sdae_usb_bridge.py`](esp32/ponte_usb/sdae_usb_bridge.py) |
 
 ### Algoritmo de Borda do HW-201 no Arduino Uno
-1. **Leitura e Debounce:** Monitora continuamente o pino digital `Pino D2` (`LOW` = peça/obstáculo em frente ao sensor, `HIGH` = caminho livre) com debounce de **`120 ms`** para evitar contagens duplicadas por ruído ou vibração.
-2. **Envio de Baixa Latência:** Envia telemetria (`objetoDetectado`, `pulsoDetectado`, `pulsosNaJanela`) a cada **`1 segundo`** — ou imediatamente após **`300 ms`** assim que uma peça passa na frente do sensor.
+1. **Amostragem, Glitch Filter e Cooldown por Borda:** Monitora o `Pino D2` a **500 Hz (`2 ms`)** com filtro de estabilidade de **5 amostras consecutivas (`10 ms`)** para rejeitar ruídos EMI do motor, aplicando cooldown de **`80 ms`** apenas na borda de entrada de peça (sem mascarar a liberação). Utiliza buffers estáticos (`snprintf` + `F()`) sem fragmentação de heap e **Watchdog Timer de hardware (`4 s`)**.
+2. **Envio de Baixa Latência com Zero Perda:** Envia telemetria (`objetoDetectado`, `pulsoDetectado`, `pulsosNaJanela`) a cada **`1 segundo`** — ou imediatamente após **`100 ms`** assim que uma peça passa ou o estado muda. Na ponte USB, `EstadoTelemetriaAcumulada` preserva os pulsos pendentes em caso de indisponibilidade temporária do servidor e reconecta automaticamente a porta USB.
 3. **Passagem Normal vs. Obstrução:**
    * **Passagem de peça (`pulsoDetectado = true`):** coloca a esteira em **`RUNNING`**, mantém o risco **`NORMAL`** (sem falsos alertas) e soma `pulsosNaJanela` ao contador total de peças.
-   * **Obstrução contínua (`objetoDetectado = true` e `pulsoDetectado = false`):** indica objeto parado bloqueando o sensor IR → eleva o nível para **`ATENÇÃO`**, registra evento **`IR_OBSTRUCTION`**, dispara alerta dedicado e aciona o **buzzer**.
-4. **Watchdog de Parada, Offline e Alarme Sonoro:** O tempo de tolerância de parada (`stopTimeoutSeconds`, padrão **`15 segundos`**) é **configurável no cadastro/edição de cada esteira**. Se nenhuma peça for detectada dentro desse tempo, a esteira transita para **`STOPPED`** com alerta crítico e disparo do **buzzer (Pino D8)**; se o Arduino Uno parar de enviar heartbeats por **`> 15 segundos`** (`offlineTimeoutSeconds`), a esteira vai para **`OFFLINE`**.
+   * **Obstrução contínua (`objetoDetectado = true` e `pulsoDetectado = false`):** indica objeto parado bloqueando o sensor IR → eleva o nível para **`ATENÇÃO`**, registra evento **`IR_OBSTRUCTION`** e dispara alerta dedicado.
+4. **Watchdog de Parada, Offline e Alarme Sonoro:** O tempo de tolerância de parada (`stopTimeoutSeconds`, padrão **`15 segundos`**) é **configurável no cadastro/edição de cada esteira** e sincronizado em tempo real via `SDAE_TIMEOUT` / `SDAE_ESTADO` / `SDAE_PING`. Se a ponte USB desconectar por mais de **`10 s`**, o firmware retorna automaticamente ao modo autônomo local do buzzer. Se o Arduino parar de enviar heartbeats por **`>= offlineTimeoutSeconds`** (padrão **`15 s`**), a esteira vai para **`OFFLINE`**.
 
 ---
 
@@ -405,7 +405,7 @@ Para apresentar o projeto em menos de 10 minutos com dados reais no MySQL:
 
 ## 🧪 Testes Automatizados
 
-O projeto conta com **48 testes automatizados** (usando banco H2 em memória restrito ao escopo `test`) abrangendo controladores REST, telemetria do sensor **HW-201 IR** (passagem de peças, obstrução contínua, contagem e watchdog), disparo de alertas e eventos (`/api/eventos`), filtro de período do gráfico (`/api/dashboard/grafico-telemetria`), exportação de PDF, autenticação/RBAC e soft-delete em cascata.
+O projeto conta com **53 testes automatizados** (usando banco H2 em memória restrito ao escopo `test`) abrangendo controladores REST, validação rigorosa de payload, telemetria do sensor **HW-201 IR** (passagem de peças, obstrução contínua, contagem e watchdog), restauração de timeouts padrão, disparo de alertas e eventos (`/api/eventos`), filtro de período do gráfico (`/api/dashboard/grafico-telemetria`), exportação de PDF, autenticação/RBAC e soft-delete em cascata.
 
 Para rodar todos os testes:
 ```bash
@@ -416,7 +416,7 @@ Para rodar todos os testes:
 Resultado esperado:
 ```text
 [INFO] Results:
-[INFO] Tests run: 48, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 53, Failures: 0, Errors: 0, Skipped: 0
 [INFO] BUILD SUCCESS
 ```
 

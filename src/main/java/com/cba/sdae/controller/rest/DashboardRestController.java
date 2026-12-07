@@ -176,7 +176,7 @@ public class DashboardRestController {
             default    -> LocalDateTime.now().minusMinutes(15);
         };
 
-        PageRequest limite = PageRequest.of(0, 200);
+        PageRequest limite = PageRequest.of(0, 2000);
         List<LeituraHistorico> leituras;
         if (sensorId != null) {
             leituras = new ArrayList<>(leituraRepo.findBySensor_IdAndDataHoraAfterOrderByDataHoraDesc(sensorId, inicio, limite));
@@ -187,13 +187,19 @@ public class DashboardRestController {
         }
         Collections.reverse(leituras);
 
+        // Downsampling inteligente quando há >200 registros na janela: preserva picos de pulso e vibração
+        List<LeituraHistorico> selecionadas = leituras.size() <= 200
+                ? leituras
+                : amostrarPreservandoPicos(leituras, 200);
+
         List<Map<String, Object>> result = new ArrayList<>();
-        for (LeituraHistorico l : leituras) {
+        for (LeituraHistorico l : selecionadas) {
             Map<String, Object> ponto = new LinkedHashMap<>();
             ponto.put("hora", l.getDataHora().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")));
             ponto.put("valorLdr", l.getValorLdr() != null ? l.getValorLdr() : 0);
             ponto.put("laser", l.getLaserDetectado() != null && l.getLaserDetectado());
             ponto.put("pulso", l.getPulsoDetectado() != null && l.getPulsoDetectado());
+            ponto.put("pulsosNaJanela", l.getPulsosNaJanela() != null ? l.getPulsosNaJanela() : (Boolean.TRUE.equals(l.getPulsoDetectado()) ? 1 : 0));
             ponto.put("estado", l.getEstadoEsteira() != null ? l.getEstadoEsteira().name() : "STOPPED");
             ponto.put("porcentagem", l.getValor() != null ? l.getValor() : 0.0);
             ponto.put("temDadosMpu6050", l.isTemDadosMpu6050());
@@ -211,5 +217,27 @@ public class DashboardRestController {
             result.add(ponto);
         }
         return result;
+    }
+
+    private List<LeituraHistorico> amostrarPreservandoPicos(List<LeituraHistorico> origem, int maxPontos) {
+        List<LeituraHistorico> saida = new ArrayList<>(maxPontos);
+        double passo = (double) origem.size() / maxPontos;
+        for (int i = 0; i < maxPontos; i++) {
+            int ini = (int) Math.floor(i * passo);
+            int fim = Math.min(origem.size(), (int) Math.floor((i + 1) * passo));
+            LeituraHistorico melhor = origem.get(ini);
+            for (int j = ini + 1; j < fim; j++) {
+                LeituraHistorico cand = origem.get(j);
+                boolean candPulso = Boolean.TRUE.equals(cand.getPulsoDetectado());
+                boolean melhorPulso = Boolean.TRUE.equals(melhor.getPulsoDetectado());
+                double candVal = cand.getValor() != null ? cand.getValor() : 0.0;
+                double melhorVal = melhor.getValor() != null ? melhor.getValor() : 0.0;
+                if ((candPulso && !melhorPulso) || (candPulso == melhorPulso && candVal > melhorVal)) {
+                    melhor = cand;
+                }
+            }
+            saida.add(melhor);
+        }
+        return saida;
     }
 }

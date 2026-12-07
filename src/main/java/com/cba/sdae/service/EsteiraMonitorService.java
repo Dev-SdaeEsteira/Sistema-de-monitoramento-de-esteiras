@@ -3,6 +3,7 @@ package com.cba.sdae.service;
 import com.cba.sdae.model.*;
 import com.cba.sdae.repository.AlertaRepository;
 import com.cba.sdae.repository.EsteiraRepository;
+import com.cba.sdae.repository.LeituraHistoricoRepository;
 import com.cba.sdae.repository.SensorRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,24 +19,29 @@ import java.util.List;
 public class EsteiraMonitorService {
 
     private static final Logger log = LoggerFactory.getLogger(EsteiraMonitorService.class);
+    private static final int RETENCAO_HISTORICO_DIAS = 30;
 
-    private final EsteiraRepository    esteiraRepository;
-    private final SensorRepository     sensorRepository;
-    private final AlertaRepository      alertaRepository;
-    private final EventoEsteiraService eventoService;
+    private final EsteiraRepository          esteiraRepository;
+    private final SensorRepository           sensorRepository;
+    private final AlertaRepository           alertaRepository;
+    private final EventoEsteiraService       eventoService;
+    private final LeituraHistoricoRepository leituraHistoricoRepository;
 
     public EsteiraMonitorService(EsteiraRepository esteiraRepository,
                                  SensorRepository sensorRepository,
                                  AlertaRepository alertaRepository,
-                                 EventoEsteiraService eventoService) {
-        this.esteiraRepository = esteiraRepository;
-        this.sensorRepository  = sensorRepository;
-        this.alertaRepository  = alertaRepository;
-        this.eventoService     = eventoService;
+                                 EventoEsteiraService eventoService,
+                                 LeituraHistoricoRepository leituraHistoricoRepository) {
+        this.esteiraRepository          = esteiraRepository;
+        this.sensorRepository           = sensorRepository;
+        this.alertaRepository           = alertaRepository;
+        this.eventoService              = eventoService;
+        this.leituraHistoricoRepository = leituraHistoricoRepository;
     }
 
     /**
      * Roda a cada 2 segundos para verificar timeouts de parada e offline.
+     * Utiliza lock pessimista por esteira para evitar condição de corrida com a ingestão de telemetria.
      */
     @Scheduled(fixedDelay = 2000)
     @Transactional
@@ -43,8 +49,13 @@ public class EsteiraMonitorService {
         List<Esteira> esteiras = esteiraRepository.findAll();
         LocalDateTime agora = LocalDateTime.now();
 
-        for (Esteira esteira : esteiras) {
-            if (esteira.isExcluido() || !Boolean.TRUE.equals(esteira.getAtiva())) {
+        for (Esteira item : esteiras) {
+            if (item.getId() == null || item.isExcluido() || !Boolean.TRUE.equals(item.getAtiva())) {
+                continue;
+            }
+
+            Esteira esteira = esteiraRepository.findByIdForUpdate(item.getId()).orElse(null);
+            if (esteira == null || esteira.isExcluido() || !Boolean.TRUE.equals(esteira.getAtiva())) {
                 continue;
             }
 
@@ -100,6 +111,21 @@ public class EsteiraMonitorService {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Expurga diariamente leituras históricas mais antigas que 30 dias
+     * para evitar crescimento ilimitado da tabela leituras_historico.
+     */
+    @Scheduled(cron = "0 0 3 * * *")
+    @Transactional
+    public void limparHistoricoAntigo() {
+        LocalDateTime limite = LocalDateTime.now().minusDays(RETENCAO_HISTORICO_DIAS);
+        int removidos = leituraHistoricoRepository.removerAnterioresA(limite);
+        if (removidos > 0) {
+            log.info("Retenção de telemetria: {} registros antigos removidos de leituras_historico (anteriores a {}).",
+                    removidos, limite);
         }
     }
 }

@@ -281,16 +281,20 @@
         }
     }
 
-    // Carrega e atualiza dados reais do gráfico via API
+    // Carrega e atualiza dados reais do gráfico via API (in-place sem flickering)
     document.addEventListener('DOMContentLoaded', () => {
         const esteiraId = /*[[${esteira.id}]]*/ 1;
         let chartInstance = null;
+        let modoGraficoAtual = null;
 
         async function atualizarGraficoEsteira() {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 4000);
             try {
                 const res = await fetch(`/api/dashboard/grafico-telemetria?esteiraId=${esteiraId}&periodo=15m`, {
                     credentials: 'same-origin',
-                    cache: 'no-store'
+                    cache: 'no-store',
+                    signal: controller.signal
                 });
                 if (!res.ok) return;
                 const ct = res.headers.get('content-type') || '';
@@ -300,13 +304,33 @@
                 const labels = dados.map(d => d.hora);
                 const usaMpu = dados.some(d => d.temDadosMpu6050);
                 const usaHw201 = !usaMpu && dados.some(d => d.sensorHw201);
+                const novoModo = usaMpu ? 'MPU' : (usaHw201 ? 'HW201' : 'LDR');
 
                 const ctx = document.getElementById('leituraChart')?.getContext('2d');
                 if (!ctx || typeof Chart === 'undefined') return;
+
+                // Se já existe instância do mesmo modo, atualiza in-place sem destruir o canvas
+                if (chartInstance && modoGraficoAtual === novoModo) {
+                    chartInstance.data.labels = labels.length > 0 ? labels : ['Sem dados'];
+                    if (usaMpu) {
+                        chartInstance.data.datasets[0].data = dados.map(d => d.vibracaoRms ?? 0);
+                        chartInstance.data.datasets[1].data = dados.map(d => d.velocidadeAngular ?? 0);
+                    } else if (usaHw201) {
+                        const valoresIr = dados.map(d => (d.pulso ? 1 : (d.objetoDetectado ? 0.5 : 0)));
+                        chartInstance.data.datasets[0].data = valoresIr.length > 0 ? valoresIr : [0];
+                    } else {
+                        const valores = dados.map(d => d.valorLdr);
+                        chartInstance.data.datasets[0].data = valores.length > 0 ? valores : [0];
+                    }
+                    chartInstance.update('none');
+                    return;
+                }
+
                 if (chartInstance) {
                     chartInstance.destroy();
                     chartInstance = null;
                 }
+                modoGraficoAtual = novoModo;
 
                 if (usaMpu) {
                     const tit = document.getElementById('chartTituloEsteira');
@@ -428,11 +452,13 @@
                 }
             } catch (e) {
                 console.warn('Erro ao carregar gráfico:', e);
+            } finally {
+                clearTimeout(timer);
+                setTimeout(atualizarGraficoEsteira, 5000);
             }
         }
 
         atualizarGraficoEsteira();
-        setInterval(atualizarGraficoEsteira, 5000);
     });
 </script>
 <th:block th:replace="~{fragments/sdae-scripts :: bundle(null)}"></th:block>

@@ -83,23 +83,24 @@ public class EsteiraService {
             if (optExistente.isPresent()) {
                 Esteira existente = optExistente.get();
                 // Se recebeu uma instância destacada (ex.: formulário MVC), preserva estado, telemetria e metadados
+                // enquanto permite restaurar livremente valores padrão (ex.: voltar timeout para 15s)
                 if (existente != esteira) {
                     existente.setNome(esteira.getNome());
                     existente.setLocalizacao(esteira.getLocalizacao());
                     existente.setAtiva(esteira.getAtiva());
-                    if (esteira.getLdrThreshold() != null && !esteira.getLdrThreshold().equals(1800)) {
+                    if (esteira.isLdrThresholdInformado()) {
                         existente.setLdrThreshold(esteira.getLdrThreshold());
                     }
-                    if (esteira.getStopTimeoutSeconds() != null && !esteira.getStopTimeoutSeconds().equals(15)) {
+                    if (esteira.isStopTimeoutInformado()) {
                         existente.setStopTimeoutSeconds(esteira.getStopTimeoutSeconds());
                     }
-                    if (esteira.getOfflineTimeoutSeconds() != null && !esteira.getOfflineTimeoutSeconds().equals(15)) {
+                    if (esteira.isOfflineTimeoutInformado()) {
                         existente.setOfflineTimeoutSeconds(esteira.getOfflineTimeoutSeconds());
                     }
-                    if (esteira.getMinimumPulses() != null && !esteira.getMinimumPulses().equals(2)) {
+                    if (esteira.isMinimumPulsesInformado()) {
                         existente.setMinimumPulses(esteira.getMinimumPulses());
                     }
-                    if (esteira.getSampleIntervalMs() != null && !esteira.getSampleIntervalMs().equals(50)) {
+                    if (esteira.isSampleIntervalInformado()) {
                         existente.setSampleIntervalMs(esteira.getSampleIntervalMs());
                     }
                 }

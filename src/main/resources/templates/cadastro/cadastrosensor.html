@@ -94,6 +94,8 @@
                         <label class="form-label" for="tipo">Tipo de Sensor <span>*</span></label>
                         <select class="form-select" id="tipo" th:field="*{tipo}" required>
                             <option value="HW-201 (Infravermelho IR)">HW-201 (Infravermelho IR — Obstáculo/Peças)</option>
+                            <option value="MPU-6050 (Acelerômetro + Giroscópio)">MPU-6050 (Acelerômetro + Giroscópio)</option>
+                            <option value="Laser + LDR">Laser + LDR (Feixe Óptico)</option>
                         </select>
                     </div>
 
@@ -112,7 +114,7 @@
                         <input type="text" class="form-input" id="descricao" th:field="*{descricao}" maxlength="255"
                                placeholder="Ex.: Lateral da esteira principal (Arduino Uno Pino D2 — detecção de peças)">
                         <small style="font-size:12px;color:#4A5568;line-height:1.4;">
-                            Pinagem padrão no Arduino Uno: sensor HW-201 no <strong>Pino D2</strong> e buzzer de alarme sonoro no <strong>Pino D8</strong>.
+                            Pinagem padrão no Arduino Uno: sensor HW-201 no <strong>Pino D2</strong> e buzzer de alarme sonoro no <strong>Pino D8</strong> (via driver NPN BC547 + 1 kΩ + diodo 1N4148 ou resistor série 150–220 Ω em piezo passivo).
                         </small>
                     </div>
 

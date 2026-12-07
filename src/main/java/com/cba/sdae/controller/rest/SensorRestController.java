@@ -14,13 +14,18 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @RestController
 @RequestMapping("/api/sensores")
 public class SensorRestController {
+
+    private static final int MAX_PULSOS_POR_JANELA = 500;
+    private static final int MAX_REQS_POR_SEGUNDO  = 30;
+
+    private final ConcurrentHashMap<Long, long[]> rateLimitPorSensor = new ConcurrentHashMap<>();
 
     private final SensorService              sensorService;
     private final EsteiraService             esteiraService;
@@ -157,7 +162,25 @@ public class SensorRestController {
                     .body(Map.of("erro", "Chave de API inválida ou ausente para este sensor."));
         }
 
+        // Proteção contra flood/loop de dispositivo (evita saturação do MySQL)
+        if (!permitirRequisicao(id)) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body(Map.of("erro", "Limite de taxa excedido para este sensor. Aguarde antes de reenviar."));
+        }
+
         return processarPayloadLeitura(s, body);
+    }
+
+    private boolean permitirRequisicao(Long sensorId) {
+        long agoraSeg = System.currentTimeMillis() / 1000L;
+        long[] janela = rateLimitPorSensor.computeIfAbsent(sensorId, k -> new long[]{agoraSeg, 0L});
+        synchronized (janela) {
+            if (janela[0] != agoraSeg) {
+                janela[0] = agoraSeg;
+                janela[1] = 0L;
+            }
+            return ++janela[1] <= MAX_REQS_POR_SEGUNDO;
+        }
     }
 
     private ResponseEntity<?> processarPayloadLeitura(Sensor s, Map<String, Object> body) {
@@ -166,17 +189,11 @@ public class SensorRestController {
         }
 
         Integer valorLdr = parseInteger(body.get("valorLdr"));
-        Boolean laserDetectado = parseBoolean(body.get("laserDetectado"));
-        Boolean pulsoDetectado = parseBoolean(body.containsKey("pulsoDetectado")
-                ? body.get("pulsoDetectado") : body.get("movimentoDetectado"));
+        Boolean laserDetectado = parseBooleanEstrito(body.get("laserDetectado"), "laserDetectado");
+        Boolean pulsoDetectado = parseBooleanEstrito(
+                body.containsKey("pulsoDetectado") ? body.get("pulsoDetectado") : body.get("movimentoDetectado"),
+                "pulsoDetectado");
         Double valorLegado = parseDouble(body.get("valor"));
-        LocalDateTime timestamp = null;
-
-        if (body.containsKey("timestamp") && body.get("timestamp") != null) {
-            try {
-                timestamp = LocalDateTime.parse(body.get("timestamp").toString());
-            } catch (Exception ignored) {}
-        }
 
         // Campos nativos do módulo MPU-6050 (acelerômetro 3 eixos em g + giroscópio 3 eixos em °/s)
         Double ax = firstDouble(body, "ax", "aceleracaoX");
@@ -188,12 +205,22 @@ public class SensorRestController {
         Double vibracaoRmsG  = firstDouble(body, "vibracaoRmsG", "vibracaoRms");
         Double vibracaoPicoG = firstDouble(body, "vibracaoPicoG", "vibracaoPico");
         Double gyroPicoDps   = firstDouble(body, "gyroPicoDps", "velocidadeAngular");
-        Boolean sensorOk     = parseBoolean(body.containsKey("sensorOk") ? body.get("sensorOk") : body.get("mpuConectado"));
+        Boolean sensorOk     = parseBooleanEstrito(
+                body.containsKey("sensorOk") ? body.get("sensorOk") : body.get("mpuConectado"),
+                "sensorOk");
 
         // Campos nativos do módulo HW-201 (Sensor de Obstáculo Infravermelho IR)
-        Boolean objetoDetectado = parseBoolean(body.containsKey("objetoDetectado")
-                ? body.get("objetoDetectado") : body.get("obstaculoDetectado"));
+        Boolean objetoDetectado = parseBooleanEstrito(
+                body.containsKey("objetoDetectado") ? body.get("objetoDetectado") : body.get("obstaculoDetectado"),
+                "objetoDetectado");
         Integer pulsosNaJanela = parseInteger(body.get("pulsosNaJanela"));
+        if (pulsosNaJanela != null && (pulsosNaJanela < 0 || pulsosNaJanela > MAX_PULSOS_POR_JANELA)) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "erro", "Campo 'pulsosNaJanela' fora da faixa permitida (0 a " + MAX_PULSOS_POR_JANELA + ")."));
+        }
+        if (pulsosNaJanela != null && pulsosNaJanela > 0) {
+            pulsoDetectado = Boolean.TRUE;
+        }
 
         com.cba.sdae.model.Mpu6050Telemetria mpu = new com.cba.sdae.model.Mpu6050Telemetria(
                 ax, ay, az, gx, gy, gz, vibracaoRmsG, vibracaoPicoG, gyroPicoDps, sensorOk);
@@ -205,7 +232,7 @@ public class SensorRestController {
         }
 
         Map<String, Object> resultado = sensorService.processarTelemetria(
-                s.getId(), valorLdr, laserDetectado, pulsoDetectado, timestamp, valorLegado,
+                s.getId(), valorLdr, laserDetectado, pulsoDetectado, null, valorLegado,
                 mpu.temDados() ? mpu : null, objetoDetectado, pulsosNaJanela);
 
         Map<String, Object> resposta = new java.util.LinkedHashMap<>(resultado);
@@ -227,10 +254,13 @@ public class SensorRestController {
         try { return Double.parseDouble(raw.toString().trim()); } catch (NumberFormatException ignored) { return null; }
     }
 
-    private Boolean parseBoolean(Object raw) {
+    private Boolean parseBooleanEstrito(Object raw, String campo) {
         if (raw == null) return null;
         if (raw instanceof Boolean b) return b;
-        return Boolean.parseBoolean(raw.toString().trim());
+        String texto = raw.toString().trim().toLowerCase();
+        if ("true".equals(texto))  return Boolean.TRUE;
+        if ("false".equals(texto)) return Boolean.FALSE;
+        throw new IllegalArgumentException("Campo booleano inválido: '" + campo + "'. Informe true ou false.");
     }
 
     private Double firstDouble(Map<String, Object> body, String... keys) {

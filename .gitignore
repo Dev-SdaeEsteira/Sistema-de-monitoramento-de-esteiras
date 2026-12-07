@@ -31,6 +31,7 @@ Thumbs.db
 .env.*
 !.env.example
 application-local.properties
+esp32/sdae_hw201_esteira/secrets.h
 
 # Python (ponte USB)
 __pycache__/

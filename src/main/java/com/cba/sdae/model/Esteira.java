@@ -116,20 +116,45 @@ public class Esteira {
     public EstadoEsteira getEstado()               { return estado; }
     public void setEstado(EstadoEsteira estado)    { this.estado = estado != null ? estado : EstadoEsteira.STOPPED; }
 
+    @Transient
+    @JsonIgnore
+    private boolean ldrThresholdInformado;
+
+    @Transient
+    @JsonIgnore
+    private boolean stopTimeoutInformado;
+
+    @Transient
+    @JsonIgnore
+    private boolean offlineTimeoutInformado;
+
+    @Transient
+    @JsonIgnore
+    private boolean minimumPulsesInformado;
+
+    @Transient
+    @JsonIgnore
+    private boolean sampleIntervalInformado;
+
     public Integer getLdrThreshold()               { return ldrThreshold; }
-    public void setLdrThreshold(Integer ldr)       { this.ldrThreshold = ldr != null ? ldr : 1800; }
+    public void setLdrThreshold(Integer ldr)       { this.ldrThreshold = ldr != null ? ldr : 1800; this.ldrThresholdInformado = (ldr != null); }
+    public boolean isLdrThresholdInformado()       { return ldrThresholdInformado; }
 
     public Integer getStopTimeoutSeconds()         { return stopTimeoutSeconds; }
-    public void setStopTimeoutSeconds(Integer s)   { this.stopTimeoutSeconds = s != null ? s : 15; }
+    public void setStopTimeoutSeconds(Integer s)   { this.stopTimeoutSeconds = s != null ? s : 15; this.stopTimeoutInformado = (s != null); }
+    public boolean isStopTimeoutInformado()        { return stopTimeoutInformado; }
 
     public Integer getOfflineTimeoutSeconds()      { return offlineTimeoutSeconds; }
-    public void setOfflineTimeoutSeconds(Integer o){ this.offlineTimeoutSeconds = o != null ? o : 15; }
+    public void setOfflineTimeoutSeconds(Integer o){ this.offlineTimeoutSeconds = o != null ? o : 15; this.offlineTimeoutInformado = (o != null); }
+    public boolean isOfflineTimeoutInformado()     { return offlineTimeoutInformado; }
 
     public Integer getMinimumPulses()              { return minimumPulses; }
-    public void setMinimumPulses(Integer m)        { this.minimumPulses = m != null ? m : 2; }
+    public void setMinimumPulses(Integer m)        { this.minimumPulses = m != null ? m : 2; this.minimumPulsesInformado = (m != null); }
+    public boolean isMinimumPulsesInformado()      { return minimumPulsesInformado; }
 
     public Integer getSampleIntervalMs()           { return sampleIntervalMs; }
-    public void setSampleIntervalMs(Integer s)     { this.sampleIntervalMs = s != null ? s : 50; }
+    public void setSampleIntervalMs(Integer s)     { this.sampleIntervalMs = s != null ? s : 50; this.sampleIntervalInformado = (s != null); }
+    public boolean isSampleIntervalInformado()     { return sampleIntervalInformado; }
 
     public LocalDateTime getUltimoContato()        { return ultimoContato; }
     public void setUltimoContato(LocalDateTime u)  { this.ultimoContato = u; }

@@ -24,7 +24,7 @@ public class AlertaService {
     }
 
     public List<Alerta> listarMaisRecentes(int limite) {
-        int qtd = Math.clamp(limite, 1, 50);
+        int qtd = Math.clamp(limite, 1, 500);
         return alertaRepository.findByOrderByDataHoraDesc(PageRequest.of(0, qtd));
     }
 

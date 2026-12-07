@@ -212,4 +212,60 @@ class SensorApiIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
     }
+
+    @Test
+    @DisplayName("POST /api/sensores/{id}/leitura com booleano malformado deve retornar 400")
+    void registrarLeitura_booleanoInvalido_deveRetornar400() throws Exception {
+        String payload = """
+            {
+                "objetoDetectado": "invalido",
+                "pulsoDetectado": true
+            }
+        """;
+
+        mockMvc.perform(post("/api/sensores/" + sensor.getId() + "/leitura")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-API-Key", API_KEY)
+                        .content(payload))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("POST /api/sensores/{id}/leitura com pulsosNaJanela fora da faixa deve retornar 400")
+    void registrarLeitura_pulsosForaDaFaixa_deveRetornar400() throws Exception {
+        String payload = """
+            {
+                "objetoDetectado": true,
+                "pulsoDetectado": true,
+                "pulsosNaJanela": 99999
+            }
+        """;
+
+        mockMvc.perform(post("/api/sensores/" + sensor.getId() + "/leitura")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-API-Key", API_KEY)
+                        .content(payload))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("POST /api/sensores/{id}/leitura com pulsosNaJanela > 0 deve inferir pulso e somar peças corretamente")
+    void registrarLeitura_pulsosNaJanelaPositivo_deveInferirPulso() throws Exception {
+        String payload = """
+            {
+                "objetoDetectado": false,
+                "pulsoDetectado": false,
+                "pulsosNaJanela": 4
+            }
+        """;
+
+        mockMvc.perform(post("/api/sensores/" + sensor.getId() + "/leitura")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-API-Key", API_KEY)
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pulsoDetectado").value(true))
+                .andExpect(jsonPath("$.quantidadePulsos").value(4))
+                .andExpect(jsonPath("$.estadoEsteira").value("RUNNING"));
+    }
 }

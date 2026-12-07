@@ -7,6 +7,8 @@ let periodoAtual = '15m';
 let ldrHistorico = [];
 let ultimoAlertaCriticoDispensado = null;
 let alertaCriticoAtualChave = null;
+let pollingTimer = null;
+let falhasConsecutivas = 0;
 
 function dispensarRibbon() {
   const ribbon = document.getElementById('ribbon');
@@ -14,45 +16,84 @@ function dispensarRibbon() {
   ultimoAlertaCriticoDispensado = alertaCriticoAtualChave;
 }
 
-async function carregarDashboard() {
-  try {
-    const res = await fetch('/api/dashboard', { credentials: 'same-origin', cache: 'no-store' });
-    if (!res.ok) return;
-    const ct = res.headers.get('content-type') || '';
-    if (!ct.includes('application/json')) return;
-    const data = await res.json();
-
-    // 1. Atualizar KPIs (Req. 16)
-    setEl('kFuncionando', data.esteirasFuncionando ?? 0);
-    setEl('kParadas',     data.esteirasParadas ?? 0);
-    setEl('kOffline',     data.esteirasOffline ?? 0);
-    setEl('kSensores',    data.totalSensores ?? 0);
-    setEl('kAlert',       data.totalAlertas ?? 0);
-
-    // 2. Atualizar Gauge de Risco
-    const risco = data.nivelRiscoAtual ?? 0;
-    setGauge(risco);
-
-    // 3. Atualizar Cards das Esteiras (Req. 17)
-    if (data.esteiras) {
-      atualizarCardsEsteiras(data.esteiras);
-      atualizarTabelaEsteiras(data.esteiras);
-      atualizarAnimacaoPrincipal(data.esteiras);
-    }
-
-    // 4. Atualizar Tabela de Eventos (Req. 20)
-    if (data.ultimosEventos) {
-      atualizarTabelaEventos(data.ultimosEventos);
-    }
-
-    // 5. Atualizar Alertas
-    if (data.ultimosAlertas) {
-      atualizarAlertas(data.ultimosAlertas);
-    }
-
-  } catch (err) {
-    console.warn('Erro ao carregar dados do dashboard:', err);
+function atualizarIndicadorConexao(online, detalhe = '') {
+  let badge = document.getElementById('sdaeConnStatus');
+  if (!badge) {
+    badge = document.createElement('div');
+    badge.id = 'sdaeConnStatus';
+    badge.style.cssText = 'position:fixed;bottom:14px;right:16px;z-index:999;padding:6px 12px;border-radius:20px;font-family:var(--font-mono);font-size:11px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.12);transition:all .2s;';
+    document.body.appendChild(badge);
   }
+  if (online) {
+    const hora = new Date().toLocaleTimeString('pt-BR');
+    badge.style.background = '#ECFDF5';
+    badge.style.color = '#047857';
+    badge.style.border = '1px solid #A7F3D0';
+    badge.textContent = `● Conectado · Sync ${hora}`;
+  } else {
+    badge.style.background = '#FEF2F2';
+    badge.style.color = '#B91C1C';
+    badge.style.border = '1px solid #FECACA';
+    badge.textContent = `⚠ Reconectando ao servidor${detalhe ? ' (' + detalhe + ')' : ''}...`;
+  }
+}
+
+async function fetchJsonComTimeout(url, timeoutMs = 4000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    if (res.status === 401 || res.redirected) {
+      window.location.replace('/login');
+      return null;
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) throw new Error('Resposta não-JSON');
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function aplicarDadosDashboard(data) {
+  // 1. Atualizar KPIs (Req. 16)
+  setEl('kFuncionando', data.esteirasFuncionando ?? 0);
+  setEl('kParadas',     data.esteirasParadas ?? 0);
+  setEl('kOffline',     data.esteirasOffline ?? 0);
+  setEl('kSensores',    data.totalSensores ?? 0);
+  setEl('kAlert',       data.totalAlertas ?? 0);
+
+  // 2. Atualizar Gauge de Risco
+  const risco = data.nivelRiscoAtual ?? 0;
+  setGauge(risco);
+
+  // 3. Atualizar Cards das Esteiras (Req. 17)
+  if (data.esteiras) {
+    atualizarCardsEsteiras(data.esteiras);
+    atualizarTabelaEsteiras(data.esteiras);
+    atualizarAnimacaoPrincipal(data.esteiras);
+  }
+
+  // 4. Atualizar Tabela de Eventos (Req. 20)
+  if (data.ultimosEventos) {
+    atualizarTabelaEventos(data.ultimosEventos);
+  }
+
+  // 5. Atualizar Alertas
+  if (data.ultimosAlertas) {
+    atualizarAlertas(data.ultimosAlertas);
+  }
+}
+
+async function carregarDashboard() {
+  const data = await fetchJsonComTimeout('/api/dashboard', 4000);
+  if (data) aplicarDadosDashboard(data);
+  return data;
 }
 
 function atualizarCardsEsteiras(esteiras) {
@@ -363,23 +404,22 @@ function setGauge(v) {
 
 // ── GRÁFICO HISTÓRICO LDR × TEMPO (Req. 21) ───────────────────────
 async function carregarGraficoLdr() {
-  try {
-    const res = await fetch(`/api/dashboard/grafico-telemetria?periodo=${periodoAtual}`, { credentials: 'same-origin', cache: 'no-store' });
-    if (!res.ok) return;
-    const ct = res.headers.get('content-type') || '';
-    if (!ct.includes('application/json')) return;
-    ldrHistorico = await res.json();
+  const dados = await fetchJsonComTimeout(
+    `/api/dashboard/grafico-telemetria?periodo=${encodeURIComponent(periodoAtual)}`,
+    4000
+  );
+  if (dados) {
+    ldrHistorico = dados;
     desenharGraficoLdr();
-  } catch (err) {
-    console.warn('Erro ao buscar dados do gráfico de telemetria:', err);
   }
+  return dados;
 }
 
 function mudarPeriodoGrafico(p, btn) {
   periodoAtual = p;
   document.querySelectorAll('.btn-period').forEach(b => b.classList.remove('active'));
   if (btn) btn.classList.add('active');
-  carregarGraficoLdr();
+  carregarGraficoLdr().catch(err => console.warn('Erro ao trocar período do gráfico:', err));
 }
 
 function desenharGraficoLdr() {
@@ -423,7 +463,7 @@ function desenharGraficoLdr() {
     setEl('ldrMax', `${max.toFixed(3)}g`);
     setEl('ldrCur', `${cur.toFixed(3)}g`);
   } else if (usaHw201) {
-    const totalPulsosJanela = ldrHistorico.filter(d => d.pulso).length;
+    const totalPulsosJanela = ldrHistorico.reduce((acc, d) => acc + (d.pulsosNaJanela != null ? Number(d.pulsosNaJanela) : (d.pulso ? 1 : 0)), 0);
     const totalObstrucoes = ldrHistorico.filter(d => !d.pulso && d.objetoDetectado).length;
     const ultimo = ldrHistorico[ldrHistorico.length - 1];
     const estadoAtualIr = ultimo && ultimo.pulso ? 'Peça' : (ultimo && ultimo.objetoDetectado ? 'Obstruído' : 'Livre');
@@ -519,14 +559,36 @@ function escapeHtml(text) {
     .replace(/'/g, '&#039;');
 }
 
-// ── INICIALIZAÇÃO E POLLING (Req. 22) ─────────────────────────────
-document.addEventListener('DOMContentLoaded', async () => {
-  await carregarDashboard();
-  await carregarGraficoLdr();
+// ── INICIALIZAÇÃO E POLLING SEQUENCIAL SEM SOBREPOSIÇÃO (Req. 22) ──
+async function cicloAtualizacaoDashboard() {
+  if (document.hidden) {
+    pollingTimer = setTimeout(cicloAtualizacaoDashboard, 2000);
+    return;
+  }
 
-  // Polling em tempo real a cada 1 segundo
-  setInterval(async () => {
-    await carregarDashboard();
-    await carregarGraficoLdr();
-  }, 1000);
+  try {
+    await Promise.all([carregarDashboard(), carregarGraficoLdr()]);
+    falhasConsecutivas = 0;
+    atualizarIndicadorConexao(true);
+  } catch (err) {
+    falhasConsecutivas++;
+    const detalhe = err && err.name === 'AbortError' ? 'timeout' : (err && err.message ? err.message : 'offline');
+    atualizarIndicadorConexao(false, detalhe);
+    console.warn('Falha na atualização do dashboard:', err);
+  } finally {
+    const proximoMs = falhasConsecutivas === 0
+      ? 1000
+      : Math.min(1000 * (falhasConsecutivas + 1), 5000);
+    pollingTimer = setTimeout(cicloAtualizacaoDashboard, proximoMs);
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  cicloAtualizacaoDashboard();
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && pollingTimer) {
+      clearTimeout(pollingTimer);
+      cicloAtualizacaoDashboard();
+    }
+  });
 });
