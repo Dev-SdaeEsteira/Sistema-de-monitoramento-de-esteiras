@@ -272,18 +272,28 @@ void setup() {
 }
 
 // ── COMANDOS RECEBIDOS PELA SERIAL (SINCRONIZAÇÃO COM O SISTEMA) ────────
+char bufferCmdSerial[40];
+byte indiceCmdSerial = 0;
+
 void verificarComandosSerial() {
     while (Serial.available() > 0) {
-        String cmd = Serial.readStringUntil('\n');
-        cmd.trim();
-        if (cmd.startsWith("SDAE_TIMEOUT:")) {
-            long segs = cmd.substring(13).toInt();
-            if (segs >= 1 && segs <= 3600) {
-                stopTimeoutMs = (unsigned long)segs * 1000UL;
-                Serial.print("[CONFIG] Tempo de parada atualizado para ");
-                Serial.print(segs);
-                Serial.println("s");
+        char c = (char)Serial.read();
+        if (c == '\n' || c == '\r') {
+            if (indiceCmdSerial > 0) {
+                bufferCmdSerial[indiceCmdSerial] = '\0';
+                if (strncmp(bufferCmdSerial, "SDAE_TIMEOUT:", 13) == 0) {
+                    long segs = atol(bufferCmdSerial + 13);
+                    if (segs >= 1 && segs <= 3600) {
+                        stopTimeoutMs = (unsigned long)segs * 1000UL;
+                        Serial.print("[CONFIG] Tempo de parada atualizado para ");
+                        Serial.print(segs);
+                        Serial.println("s");
+                    }
+                }
+                indiceCmdSerial = 0;
             }
+        } else if (indiceCmdSerial < sizeof(bufferCmdSerial) - 1) {
+            bufferCmdSerial[indiceCmdSerial++] = c;
         }
     }
 }
