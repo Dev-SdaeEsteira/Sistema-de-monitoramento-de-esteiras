@@ -214,10 +214,10 @@ def executar_ponte(
                 parar_worker = threading.Event()
 
                 ultimo_timeout_enviado: Optional[int] = None
-                ultimo_alerta_enviado: Optional[bool] = None
+                ultimo_estado_enviado: Optional[str] = None
 
                 def trabalhador_http() -> None:
-                    nonlocal ultimo_timeout_enviado, ultimo_alerta_enviado
+                    nonlocal ultimo_timeout_enviado, ultimo_estado_enviado
                     while not parar_worker.is_set():
                         try:
                             item = fila_envio.get(timeout=0.5)
@@ -247,11 +247,10 @@ def executar_ponte(
                                         ultimo_timeout_enviado = t_val
                             except (ValueError, TypeError, queue.Full):
                                 pass
-                            alerta_ativo = (estado in ("STOPPED", "OFFLINE", "ERROR")) or (risco in ("ATENCAO", "CRITICO"))
-                            if alerta_ativo != ultimo_alerta_enviado:
+                            if estado and estado != "?" and estado != ultimo_estado_enviado:
                                 try:
-                                    fila_serial_tx.put_nowait(b"SDAE_ALERTA\n" if alerta_ativo else b"SDAE_NORMAL\n")
-                                    ultimo_alerta_enviado = alerta_ativo
+                                    fila_serial_tx.put_nowait(f"SDAE_ESTADO:{estado}\n".encode("ascii"))
+                                    ultimo_estado_enviado = estado
                                 except queue.Full:
                                     pass
                             print(

@@ -152,16 +152,26 @@ void verificarSensor() {
     }
 }
 
+// ── SINCRONIZAÇÃO DE ESTADO COM O BACKEND (Ponte USB) ──────────────────
+bool sincronizadoComSistema = false;
+bool modoManutencao         = false;
+bool backendEmParada        = false;
+
 // ── ENVIO DE TELEMETRIA AO SERVIDOR SPRING BOOT ────────────────────────
 void enviarTelemetria() {
     unsigned long agora = millis();
     unsigned long tempoSemPulsos = (tempoUltimoPulso > 0) ? (agora - tempoUltimoPulso) : agora;
-    bool esteiraParada = (tempoSemPulsos >= stopTimeoutMs);
+    bool esteiraParadaLocal = (tempoSemPulsos >= stopTimeoutMs);
+    bool esteiraParada = sincronizadoComSistema ? backendEmParada : esteiraParadaLocal;
 
     // Relatório amigável no Monitor Serial
     Serial.println("----------------------------------------------");
     Serial.print("Status: ");
-    Serial.print(esteiraParada ? "[PARADA]" : "[EM FUNCIONAMENTO]");
+    if (modoManutencao) {
+        Serial.print("[MANUTENCAO]");
+    } else {
+        Serial.print(esteiraParada ? "[PARADA]" : "[EM FUNCIONAMENTO]");
+    }
     Serial.print(" | Objeto presente: ");
     Serial.print(objetoPresenteAgora ? "SIM" : "NAO");
     Serial.print(" | Pulsos janela: ");
@@ -169,8 +179,8 @@ void enviarTelemetria() {
     Serial.print(" | Total pecas: ");
     Serial.println(totalPulsos);
 
-    // Alerta sonoro no buzzer quando a esteira está parada (15s sem peças)
-    if (esteiraParada) {
+    // Alerta sonoro no buzzer: silenciado em MANUTENCAO; sincronizado com o backend quando conectado
+    if (!modoManutencao && esteiraParada) {
         tone(PINO_BUZZER, 2000, 200); // Bipe de 200ms a cada envio
     } else {
         noTone(PINO_BUZZER);
@@ -289,6 +299,23 @@ void verificarComandosSerial() {
                         Serial.print(segs);
                         Serial.println("s");
                     }
+                } else if (strncmp(bufferCmdSerial, "SDAE_ESTADO:", 12) == 0) {
+                    const char* estado = bufferCmdSerial + 12;
+                    sincronizadoComSistema = true;
+                    if (strcmp(estado, "MAINTENANCE") == 0) {
+                        modoManutencao = true;
+                        backendEmParada = false;
+                        noTone(PINO_BUZZER);
+                    } else if (strcmp(estado, "STOPPED") == 0 || strcmp(estado, "ERROR") == 0) {
+                        modoManutencao = false;
+                        backendEmParada = true;
+                    } else {
+                        modoManutencao = false;
+                        backendEmParada = false;
+                        noTone(PINO_BUZZER);
+                    }
+                    Serial.print("[SISTEMA] Estado sincronizado: ");
+                    Serial.println(estado);
                 }
                 indiceCmdSerial = 0;
             }
