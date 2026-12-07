@@ -207,16 +207,17 @@ def executar_ponte(
 
     while True:
         try:
-            with serial_mod.Serial(porta_alvo, baudrate=baud, timeout=1.0) as ser:
+            with serial_mod.Serial(porta_alvo, baudrate=baud, timeout=0.2) as ser:
                 print(f"[{hora_atual()}] Conectado à porta {porta_alvo}. Aguardando leituras do sensor (HW-201)...")
                 fila_envio: queue.Queue[Optional[tuple[dict[str, Any], dict[str, Any]]]] = queue.Queue(maxsize=32)
-                serial_lock = threading.Lock()
+                fila_serial_tx: queue.Queue[bytes] = queue.Queue(maxsize=16)
                 parar_worker = threading.Event()
 
                 ultimo_timeout_enviado: Optional[int] = None
+                ultimo_alerta_enviado: Optional[bool] = None
 
                 def trabalhador_http() -> None:
-                    nonlocal ultimo_timeout_enviado
+                    nonlocal ultimo_timeout_enviado, ultimo_alerta_enviado
                     while not parar_worker.is_set():
                         try:
                             item = fila_envio.get(timeout=0.5)
@@ -238,23 +239,20 @@ def executar_ponte(
                             estado = extrair_campo_resposta(resposta, "estadoEsteira")
                             risco = extrair_campo_resposta(resposta, "nivelRisco")
                             timeout_raw = extrair_campo_resposta(resposta, "stopTimeoutSeconds")
-                            timeout_novo: Optional[int] = None
                             try:
                                 if timeout_raw not in (None, "?"):
                                     t_val = int(float(timeout_raw))
                                     if t_val >= 1 and t_val != ultimo_timeout_enviado:
-                                        timeout_novo = t_val
-                            except (ValueError, TypeError):
+                                        fila_serial_tx.put_nowait(f"SDAE_TIMEOUT:{t_val}\n".encode("ascii"))
+                                        ultimo_timeout_enviado = t_val
+                            except (ValueError, TypeError, queue.Full):
                                 pass
                             alerta_ativo = (estado in ("STOPPED", "OFFLINE", "ERROR")) or (risco in ("ATENCAO", "CRITICO"))
-                            with serial_lock:
+                            if alerta_ativo != ultimo_alerta_enviado:
                                 try:
-                                    if ser.is_open:
-                                        ser.write(b"SDAE_ALERTA\n" if alerta_ativo else b"SDAE_NORMAL\n")
-                                        if timeout_novo is not None:
-                                            ser.write(f"SDAE_TIMEOUT:{timeout_novo}\n".encode("ascii"))
-                                            ultimo_timeout_enviado = timeout_novo
-                                except serial_mod.SerialException:
+                                    fila_serial_tx.put_nowait(b"SDAE_ALERTA\n" if alerta_ativo else b"SDAE_NORMAL\n")
+                                    ultimo_alerta_enviado = alerta_ativo
+                                except queue.Full:
                                     pass
                             print(
                                 f"[{hora_atual()}] OK ({status}) | {resumo} -> "
@@ -278,6 +276,14 @@ def executar_ponte(
 
                 try:
                     while True:
+                        # Envia comandos pendentes para o Arduino na mesma thread que lê a COM
+                        while not fila_serial_tx.empty():
+                            try:
+                                cmd_bytes = fila_serial_tx.get_nowait()
+                                ser.write(cmd_bytes)
+                            except queue.Empty:
+                                break
+
                         linha_bytes = ser.readline()
                         if not linha_bytes:
                             continue
