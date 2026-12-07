@@ -64,7 +64,7 @@ const char* SERVER_HOST = "10.86.198.62";
 const int   SERVER_PORT = 8080;
 
 // ── 3. IDENTIFICAÇÃO DO SENSOR ──────────────────────────────────────────
-const long  SENSOR_ID = 1;
+const long  SENSOR_ID = 8;
 const char* API_KEY   = "REDACTED_API_KEY";
 
 // ── 4. PARÂMETROS DO HW-201 ─────────────────────────────────────────────
