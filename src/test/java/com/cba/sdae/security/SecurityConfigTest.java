@@ -128,4 +128,100 @@ public class SecurityConfigTest {
         mockMvc.perform(get("/api/funcionarios"))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    public void testEndpoints_shouldRequireAuthenticationEvenInTestProfile() throws Exception {
+        mockMvc.perform(post("/api/test/sensores/1/comando/STOP"))
+                .andExpect(status().isFound());
+    }
+
+    @Test
+    @WithMockUser(roles = "OPERADOR")
+    public void testEndpoints_shouldBlockOperatorRole() throws Exception {
+        mockMvc.perform(post("/api/test/sensores/1/comando/STOP"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "ENGENHEIRO")
+    public void testEndpoints_shouldAllowEngineerInTestProfile() throws Exception {
+        mockMvc.perform(post("/api/test/sensores/999999/comando/STOP"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    public void cadastroSalvar_shouldRequireAdminRole() throws Exception {
+        mockMvc.perform(post("/cadastro/salvar")
+                        .with(csrf())
+                        .param("nome", "Anonimo")
+                        .param("email", "anonimo.m1@sdae.com.br")
+                        .param("matricula", "ANONM1")
+                        .param("cargo", "OPERADOR")
+                        .param("turno", "MANHA")
+                        .param("senha", "SenhaForte123"))
+                .andExpect(status().isFound());
+    }
+
+    @Test
+    @WithMockUser(roles = "OPERADOR")
+    public void cadastroSalvar_shouldBlockOperatorRole() throws Exception {
+        mockMvc.perform(post("/cadastro/salvar")
+                        .with(csrf())
+                        .param("nome", "Operador")
+                        .param("email", "op.bloqueado@sdae.com.br")
+                        .param("matricula", "OPBLOQ1")
+                        .param("cargo", "OPERADOR")
+                        .param("turno", "MANHA")
+                        .param("senha", "SenhaForte123"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "ENGENHEIRO")
+    public void cadastroSalvar_shouldBlockEngineerRole() throws Exception {
+        mockMvc.perform(post("/cadastro/salvar")
+                        .with(csrf())
+                        .param("nome", "Engenheiro")
+                        .param("email", "eng.bloqueado@sdae.com.br")
+                        .param("matricula", "ENGBLOQ1")
+                        .param("cargo", "OPERADOR")
+                        .param("turno", "MANHA")
+                        .param("senha", "SenhaForte123"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMINISTRADOR")
+    public void cadastroSalvar_shouldAllowAdminRole() throws Exception {
+        mockMvc.perform(post("/cadastro/salvar")
+                        .with(csrf())
+                        .param("nome", "Operador M1")
+                        .param("email", "op.m1.valido@sdae.com.br")
+                        .param("matricula", "OPM1VALIDO")
+                        .param("cargo", "OPERADOR")
+                        .param("turno", "MANHA")
+                        .param("senha", "SenhaForte123"))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl("/login?cadastro=true"));
+    }
+
+    @Test
+    @WithMockUser(roles = "OPERADOR")
+    public void apiAdminAndOperations_shouldBlockOperatorRole() throws Exception {
+        mockMvc.perform(delete("/api/alertas/999999").with(csrf()))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/sensores/1/rotacionar-api-key").with(csrf()))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/esteiras/1/manutencao").with(csrf()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "ENGENHEIRO")
+    public void apiDeleteAlerta_shouldAllowEngineerRole() throws Exception {
+        mockMvc.perform(delete("/api/alertas/999999").with(csrf()))
+                .andExpect(status().isNotFound());
+    }
 }

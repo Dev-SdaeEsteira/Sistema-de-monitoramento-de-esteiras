@@ -1,5 +1,6 @@
 package com.cba.sdae.controller.rest;
 
+import com.cba.sdae.dto.SensorRequestDTO;
 import com.cba.sdae.model.EstadoEsteira;
 import com.cba.sdae.model.LeituraHistorico;
 import com.cba.sdae.model.Sensor;
@@ -12,6 +13,7 @@ import jakarta.validation.Valid;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -43,15 +45,18 @@ public class SensorRestController {
     }
 
     @GetMapping
+    @PreAuthorize("isAuthenticated()")
     public List<Sensor> listar() { return sensorService.listarTodos(); }
 
     @GetMapping("/{id}")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Sensor> buscarPorId(@PathVariable Long id) {
         return sensorService.buscarPorId(id).map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
 
     @GetMapping("/{id}/leitura")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Double> leitura(@PathVariable Long id) {
         return sensorService.buscarPorId(id)
                 .map(s -> ResponseEntity.ok(s.getLeituraAtual()))
@@ -59,14 +64,18 @@ public class SensorRestController {
     }
 
     @GetMapping("/{id}/historico")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<List<LeituraHistorico>> historico(@PathVariable Long id,
+                                                            @RequestParam(defaultValue = "0") int pagina,
                                                             @RequestParam(defaultValue = "30") int qtd) {
         if (sensorService.buscarPorId(id).isEmpty()) return ResponseEntity.notFound().build();
+        int page = Math.max(0, pagina);
         int limit = Math.clamp(qtd, 1, 100);
-        return ResponseEntity.ok(leituraRepo.findBySensor_IdOrderByDataHoraDesc(id, PageRequest.of(0, limit)));
+        return ResponseEntity.ok(leituraRepo.findBySensor_IdOrderByDataHoraDesc(id, PageRequest.of(page, limit)));
     }
 
     @GetMapping("/leituras")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<List<LeituraHistorico>> listarLeituras(
             @RequestParam(required = false) Long esteiraId,
             @RequestParam(required = false) Long sensorId,
@@ -78,42 +87,47 @@ public class SensorRestController {
     }
 
     @GetMapping("/esteira/{esteiraId}")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<List<Sensor>> porEsteira(@PathVariable Long esteiraId) {
         if (esteiraService.buscarPorId(esteiraId).isEmpty()) return ResponseEntity.notFound().build();
         return ResponseEntity.ok(sensorService.listarPorEsteira(esteiraId));
     }
 
     @PostMapping
-    public ResponseEntity<?> criar(@Valid @RequestBody Sensor sensor,
+    @PreAuthorize("hasAnyRole('ENGENHEIRO', 'ADMINISTRADOR')")
+    public ResponseEntity<?> criar(@Valid @RequestBody SensorRequestDTO dto,
                                    @RequestParam(required = false) Long esteiraId) {
-        sensor.setId(null);
-        sensor.setApiKey(null);
-        sensor.setExcluidoEm(null);
-        sensor.setExcluidoPor(null);
-        Long targetEsteiraId = esteiraId != null ? esteiraId : sensor.getEsteiraIdTransient();
-        if (targetEsteiraId != null) {
-            var esteira = esteiraService.buscarPorId(targetEsteiraId);
-            if (esteira.isEmpty())
-                return ResponseEntity.badRequest().body(Map.of("erro", "Esteira não encontrada: " + targetEsteiraId));
-            sensor.setEsteira(esteira.get());
-        }
-        if (sensor.getEsteira() == null) {
+        Long targetEsteiraId = esteiraId != null ? esteiraId : dto.getEsteiraId();
+        if (targetEsteiraId == null) {
             return ResponseEntity.badRequest().body(Map.of("erro", "Informe a esteira vinculada ao sensor."));
         }
+        var esteira = esteiraService.buscarPorId(targetEsteiraId);
+        if (esteira.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("erro", "Esteira não encontrada: " + targetEsteiraId));
+        }
+
+        Sensor sensor = new Sensor();
+        sensor.setModelo(dto.getModelo());
+        sensor.setDescricao(dto.getDescricao());
+        if (dto.getTipo() != null && !dto.getTipo().isBlank()) {
+            sensor.setTipo(dto.getTipo());
+        }
+        sensor.setLeituraAtual(dto.getLeituraAtual() != null ? dto.getLeituraAtual() : 0.0);
+        sensor.setEsteira(esteira.get());
         return ResponseEntity.status(HttpStatus.CREATED).body(sensorService.salvar(sensor));
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ENGENHEIRO', 'ADMINISTRADOR')")
     public ResponseEntity<?> atualizar(@PathVariable Long id,
-                                       @Valid @RequestBody Sensor dados,
+                                       @Valid @RequestBody SensorRequestDTO dto,
                                        @RequestParam(required = false) Long esteiraId) {
-        Long targetEsteiraId = esteiraId != null ? esteiraId : dados.getEsteiraIdTransient();
+        Long targetEsteiraId = esteiraId != null ? esteiraId : dto.getEsteiraId();
         return sensorService.buscarPorId(id).map(s -> {
-            if (dados.getModelo()       != null) s.setModelo(dados.getModelo());
-            if (dados.getLeituraAtual() != null) s.setLeituraAtual(dados.getLeituraAtual());
-            if (dados.getDescricao()    != null) s.setDescricao(dados.getDescricao());
-            if (dados.getTipo()         != null) s.setTipo(dados.getTipo());
-            if (dados.getStatus()       != null) s.setStatus(dados.getStatus());
+            if (dto.getModelo()       != null) s.setModelo(dto.getModelo());
+            if (dto.getLeituraAtual() != null) s.setLeituraAtual(dto.getLeituraAtual());
+            if (dto.getDescricao()    != null) s.setDescricao(dto.getDescricao());
+            if (dto.getTipo()         != null && !dto.getTipo().isBlank()) s.setTipo(dto.getTipo());
             if (targetEsteiraId != null) {
                 var esteira = esteiraService.buscarPorId(targetEsteiraId);
                 if (esteira.isEmpty()) {
@@ -127,6 +141,7 @@ public class SensorRestController {
     }
 
     @PostMapping("/{id}/rotacionar-api-key")
+    @PreAuthorize("hasAnyRole('ENGENHEIRO', 'ADMINISTRADOR')")
     public ResponseEntity<?> rotacionarApiKey(@PathVariable Long id) {
         try {
             Sensor sensor = sensorService.rotacionarApiKey(id);
@@ -209,6 +224,19 @@ public class SensorRestController {
                 body.containsKey("sensorOk") ? body.get("sensorOk") : body.get("mpuConectado"),
                 "sensorOk");
 
+        // Identificador sequencial monotônico opcional (idempotência contra retries)
+        Long seq = null;
+        if (body.containsKey("seq") || body.containsKey("sequencia")) {
+            Object rawSeq = body.containsKey("seq") ? body.get("seq") : body.get("sequencia");
+            if (rawSeq != null) {
+                seq = parseLong(rawSeq);
+                if (seq == null || seq <= 0) {
+                    return ResponseEntity.badRequest().body(Map.of(
+                            "erro", "Campo 'seq' inválido. Informe um inteiro positivo (> 0)."));
+                }
+            }
+        }
+
         // Campos nativos do módulo HW-201 (Sensor de Obstáculo Infravermelho IR)
         Boolean objetoDetectado = parseBooleanEstrito(
                 body.containsKey("objetoDetectado") ? body.get("objetoDetectado") : body.get("obstaculoDetectado"),
@@ -233,13 +261,19 @@ public class SensorRestController {
 
         Map<String, Object> resultado = sensorService.processarTelemetria(
                 s.getId(), valorLdr, laserDetectado, pulsoDetectado, null, valorLegado,
-                mpu.temDados() ? mpu : null, objetoDetectado, pulsosNaJanela);
+                mpu.temDados() ? mpu : null, objetoDetectado, pulsosNaJanela, seq);
 
         Map<String, Object> resposta = new java.util.LinkedHashMap<>(resultado);
         int stopTimeout = (s.getEsteira() != null && s.getEsteira().getStopTimeoutSeconds() != null)
                 ? s.getEsteira().getStopTimeoutSeconds() : 15;
         resposta.put("stopTimeoutSeconds", stopTimeout);
         return ResponseEntity.ok(resposta);
+    }
+
+    private Long parseLong(Object raw) {
+        if (raw == null) return null;
+        if (raw instanceof Number n) return n.longValue();
+        try { return Long.parseLong(raw.toString().trim()); } catch (NumberFormatException ignored) { return null; }
     }
 
     private Integer parseInteger(Object raw) {
@@ -274,6 +308,7 @@ public class SensorRestController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ENGENHEIRO', 'ADMINISTRADOR')")
     public ResponseEntity<Void> deletar(@PathVariable Long id) {
         if (sensorService.buscarPorId(id).isEmpty()) return ResponseEntity.notFound().build();
         sensorService.deletar(id);

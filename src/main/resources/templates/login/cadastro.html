@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 
 <head>
     <meta charset="UTF-8">
@@ -691,8 +691,17 @@
             <span id="feedbackText">Preencha todos os campos obrigatórios.</span>
         </div>
 
-        <!-- FORMULÁRIO REAL — envia para /cadastro/salvar -->
-        <form id="formCadastro" th:action="@{/cadastro/salvar}" method="post" onsubmit="return fazerCadastro(event)" data-sdae-skip-loading="true">
+        <!-- Aviso informativo para não-administradores (M1: criação restrita a ADMINISTRADOR) -->
+        <div sec:authorize="!hasRole('ADMINISTRADOR')"
+             style="background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.35);border-radius:10px;padding:14px 16px;margin-bottom:16px;font-size:13.5px;line-height:1.5;">
+            <strong>Cadastro restrito:</strong> A criação de novas contas de colaboradores no SDAE deve ser realizada por um <strong>Administrador</strong> autenticado no painel administrativo.
+            <div style="margin-top:8px;">
+                <a th:href="@{/login}" style="color:inherit;font-weight:600;text-decoration:underline;">Ir para a tela de login</a>
+            </div>
+        </div>
+
+        <!-- FORMULÁRIO REAL — envia para /cadastro/salvar (restrito a ADMINISTRADOR) -->
+        <form id="formCadastro" sec:authorize="hasRole('ADMINISTRADOR')" th:action="@{/cadastro/salvar}" method="post" onsubmit="return fazerCadastro(event)" data-sdae-skip-loading="true">
             <th:block th:replace="~{fragments/csrf :: token}"/>
 
             <!-- SEÇÃO: Dados pessoais -->

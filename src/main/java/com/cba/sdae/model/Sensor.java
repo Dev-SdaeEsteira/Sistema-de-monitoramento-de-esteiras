@@ -19,8 +19,8 @@ import java.util.UUID;
 @Where(clause = "excluido_em IS NULL")
 public class Sensor {
 
-    // Tempo máximo sem receber leitura do ESP32 para ainda considerar o sensor "conectado"
-    private static final long SEGUNDOS_LIMITE_CONEXAO = 15;
+    // Tempo máximo sem receber leitura do dispositivo para ainda considerar o sensor "conectado"
+    private static final long SEGUNDOS_LIMITE_CONEXAO = 30;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

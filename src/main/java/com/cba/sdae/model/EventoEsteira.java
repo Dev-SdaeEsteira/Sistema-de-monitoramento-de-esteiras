@@ -8,7 +8,11 @@ import org.hibernate.annotations.NotFoundAction;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "eventos_esteira")
+@Table(name = "eventos_esteira", indexes = {
+        @Index(name = "idx_ev_data_hora_inicio", columnList = "data_hora_inicio"),
+        @Index(name = "idx_ev_esteira_inicio", columnList = "esteira_id, data_hora_inicio"),
+        @Index(name = "idx_ev_esteira_fim", columnList = "esteira_id, data_hora_fim")
+})
 public class EventoEsteira {
 
     @Id

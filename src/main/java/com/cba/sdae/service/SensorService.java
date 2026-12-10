@@ -27,9 +27,11 @@ public class SensorService {
     private final AuditoriaService           auditoriaService;
     private final EventoEsteiraService       eventoService;
 
-    // Cache em memória para debounce de alertas por sensor
+    // Cache em memória para debounce de alertas, idempotência por pacote (seq) e borda de pulso
     private final Map<Long, LocalDateTime> ultimoAlertaPorSensor = new ConcurrentHashMap<>();
     private final Map<Long, NivelRisco>    ultimoNivelPorSensor  = new ConcurrentHashMap<>();
+    private final Map<Long, Long>          ultimoSeqPorSensor    = new ConcurrentHashMap<>();
+    private final Map<Long, Boolean>       ultimoPulsoPorSensor  = new ConcurrentHashMap<>();
 
     public SensorService(SensorRepository sensorRepository,
                          EsteiraRepository esteiraRepository,
@@ -85,6 +87,8 @@ public class SensorService {
         if (sensorId != null) {
             ultimoAlertaPorSensor.remove(sensorId);
             ultimoNivelPorSensor.remove(sensorId);
+            ultimoSeqPorSensor.remove(sensorId);
+            ultimoPulsoPorSensor.remove(sensorId);
         }
     }
 
@@ -93,16 +97,15 @@ public class SensorService {
         sensorRepository.findById(id).ifPresent(sensor -> {
             String usuario = getUsuarioAtual();
             LocalDateTime agora = LocalDateTime.now();
-            sensor.setExcluidoEm(agora);
-            sensor.setExcluidoPor(usuario);
+            String modelo = sensor.getModelo();
+            String esteiraNome = sensor.getEsteira() != null ? sensor.getEsteira().getNome() : "N/A";
             sensorRepository.marcarComoExcluido(id, agora, usuario);
-            
+
             // Limpar cache de alertas
             limparCacheAlerta(id);
-            
+
             // Registrar auditoria
-            String detalhes = String.format("Modelo: %s, Esteira: %s", 
-                sensor.getModelo(), sensor.getEsteira() != null ? sensor.getEsteira().getNome() : "N/A");
+            String detalhes = String.format("Modelo: %s, Esteira: %s", modelo, esteiraNome);
             auditoriaService.registrar("EXCLUIR", "SENSOR", id, usuario, detalhes);
         });
     }
@@ -205,6 +208,22 @@ public class SensorService {
                                                    Mpu6050Telemetria mpu,
                                                    Boolean objetoDetectado,
                                                    Integer pulsosNaJanela) {
+        return processarTelemetria(sensorId, valorLdr, laserDetectado, pulsoDetectado,
+                timestamp, valorLegado, mpu, objetoDetectado, pulsosNaJanela, null);
+    }
+
+    /**
+     * Processa telemetria completa com suporte a idempotência por número de sequência (seq)
+     * e detecção de borda de pulso para evitar contagem duplicada em retries ou nível alto contínuo.
+     */
+    @Transactional
+    public Map<String, Object> processarTelemetria(Long sensorId, Integer valorLdr,
+                                                   Boolean laserDetectado, Boolean pulsoDetectado,
+                                                   LocalDateTime timestamp, Double valorLegado,
+                                                   Mpu6050Telemetria mpu,
+                                                   Boolean objetoDetectado,
+                                                   Integer pulsosNaJanela,
+                                                   Long seq) {
         // Lock pessimista serializa atualizações concorrentes de contagem e transições do watchdog
         Sensor sensor = sensorRepository.findByIdForUpdate(sensorId)
                 .orElseThrow(() -> new IllegalArgumentException("Sensor não encontrado: " + sensorId));
@@ -216,6 +235,39 @@ public class SensorService {
 
         // Usa sempre o relógio do servidor para watchdog/timeouts (evita dessincronização por clock externo)
         LocalDateTime agora = LocalDateTime.now();
+
+        // Idempotência por número de sequência: evita contagem duplicada em retries HTTP/USB
+        // Aceita seq == 1 após valores maiores como reinício legítimo (reboot/reset do microcontrolador).
+        if (seq != null && seq > 0) {
+            Long ultimoSeq = ultimoSeqPorSensor.get(sensorId);
+            boolean pacoteDuplicado = ultimoSeq != null
+                    && (seq.equals(ultimoSeq) || (seq < ultimoSeq && seq > 1L));
+            if (pacoteDuplicado) {
+                sensor.setUltimoContato(agora);
+                esteira.setUltimoContato(agora);
+                sensorRepository.save(sensor);
+                esteiraRepository.save(esteira);
+
+                Map<String, Object> respDuplicada = new java.util.LinkedHashMap<>();
+                respDuplicada.put("success", true);
+                respDuplicada.put("duplicado", true);
+                respDuplicada.put("sensorId", sensor.getId());
+                respDuplicada.put("tipo", sensor.getTipo());
+                respDuplicada.put("valor", sensor.getLeituraAtual());
+                respDuplicada.put("valorLdr", sensor.getUltimoValorLdr());
+                respDuplicada.put("laserDetectado", sensor.getLaserDetectado());
+                respDuplicada.put("pulsoDetectado", false);
+                respDuplicada.put("quantidadePulsos", sensor.getQuantidadePulsos());
+                respDuplicada.put("estadoEsteira", esteira.getEstado().name());
+                respDuplicada.put("nivelRisco", sensor.getNivelRisco().name());
+                if (objetoDetectado != null || sensor.isHw201()) {
+                    respDuplicada.put("objetoDetectado", !Boolean.TRUE.equals(sensor.getLaserDetectado()));
+                }
+                return respDuplicada;
+            }
+            ultimoSeqPorSensor.put(sensorId, seq);
+        }
+
         boolean teveContatoAntes = sensor.getUltimoContato() != null;
         boolean laserAnterior = Boolean.TRUE.equals(sensor.getLaserDetectado());
         boolean temMpu = mpu != null && mpu.temDados();
@@ -297,6 +349,7 @@ public class SensorService {
 
         NivelRisco nivelRiscoAnterior = sensor.getNivelRisco();
         NivelRisco nivelRisco = calcularNivel(pct);
+        EstadoEsteira estadoAnterior = esteira.getEstado();
 
         // 2. Atualiza dados do sensor
         sensor.setUltimoContato(agora);
@@ -325,41 +378,59 @@ public class SensorService {
             if (mpu.gyroPicoDps() != null)   sensor.setVelocidadeAngular(mpu.gyroPicoDps());
         }
 
-        if (pulso) {
-            int incrementoPulsos = (pulsosNaJanela != null && pulsosNaJanela > 0) ? pulsosNaJanela : 1;
-            sensor.setUltimoPulso(agora);
+        // Contagem com detecção de borda: nível alto contínuo (sem retorno a false e sem pulsosNaJanela > 0)
+        // não re-conta a mesma peça repetidamente.
+        int incrementoPulsos = 0;
+        if (!pulso) {
+            ultimoPulsoPorSensor.put(sensorId, false);
+        } else if (pulsosNaJanela != null && pulsosNaJanela > 0) {
+            incrementoPulsos = pulsosNaJanela;
+            ultimoPulsoPorSensor.put(sensorId, true);
+        } else {
+            boolean pulsoAnterior = Boolean.TRUE.equals(ultimoPulsoPorSensor.get(sensorId));
+            boolean bordaSubida = !pulsoAnterior || estadoAnterior != EstadoEsteira.RUNNING;
+            incrementoPulsos = bordaSubida ? 1 : 0;
+            ultimoPulsoPorSensor.put(sensorId, true);
+        }
+
+        if (incrementoPulsos > 0) {
             sensor.setQuantidadePulsos(sensor.getQuantidadePulsos() + incrementoPulsos);
+            sensor.setUltimoPulso(agora);
+            esteira.setUltimoPulso(agora);
+        } else if (modoMpu && pulso) {
+            sensor.setUltimoPulso(agora);
             esteira.setUltimoPulso(agora);
         }
 
         // 3. Atualiza dados da esteira e avalia transições de estado
         esteira.setUltimoContato(agora);
-        EstadoEsteira estadoAnterior = esteira.getEstado();
         boolean esteiraAtiva = Boolean.TRUE.equals(esteira.getAtiva());
+        boolean houveMovimentoValido = incrementoPulsos > 0 || (modoMpu && pulso);
 
         // Se esteira estiver em manutenção ou desativada, preserva o estado atual sem promover para RUNNING
         if (estadoAnterior != EstadoEsteira.MAINTENANCE && esteiraAtiva) {
             if (estadoAnterior == EstadoEsteira.OFFLINE) {
-                // Comunicação restabelecida (ONLINE)
-                eventoService.registrarTransicao(esteira, TipoEventoEsteira.ONLINE, EstadoEsteira.OFFLINE,
-                        pulso ? EstadoEsteira.RUNNING : EstadoEsteira.STOPPED,
-                        "Comunicação restabelecida com o sensor " + sensor.getModelo());
+                if (houveMovimentoValido) {
+                    // Registra retorno de comunicação pontualmente para não encerrar o START aberto em ~0s
+                    eventoService.registrarEventoPontual(esteira, TipoEventoEsteira.ONLINE, EstadoEsteira.OFFLINE,
+                            EstadoEsteira.RUNNING, "Comunicação restabelecida com o sensor " + sensor.getModelo());
 
-                if (pulso) {
                     esteira.setEstado(EstadoEsteira.RUNNING);
                     esteira.setTempoFuncionamentoInicio(agora);
                     esteira.setTempoParadaInicio(null);
-                    eventoService.registrarTransicao(esteira, TipoEventoEsteira.START, EstadoEsteira.STOPPED,
+                    eventoService.registrarTransicao(esteira, TipoEventoEsteira.START, EstadoEsteira.OFFLINE,
                             EstadoEsteira.RUNNING, "Movimento detectado no retorno da comunicação");
                     alertaRepository.save(new Alerta("A esteira '" + esteira.getNome() + "' voltou a funcionar.",
                             agora, NivelRisco.NORMAL, esteira));
                 } else {
                     esteira.setEstado(EstadoEsteira.STOPPED);
                     esteira.setTempoParadaInicio(agora);
+                    eventoService.registrarTransicao(esteira, TipoEventoEsteira.ONLINE, EstadoEsteira.OFFLINE,
+                            EstadoEsteira.STOPPED, "Comunicação restabelecida com o sensor " + sensor.getModelo());
                     alertaRepository.save(new Alerta("Comunicação restabelecida com a esteira '" + esteira.getNome() + "'. Esteira aguardando movimento.",
                             agora, NivelRisco.NORMAL, esteira));
                 }
-            } else if (pulso) {
+            } else if (houveMovimentoValido) {
                 // Movimento / Pulso detectado
                 if (estadoAnterior != EstadoEsteira.RUNNING) {
                     esteira.setEstado(EstadoEsteira.RUNNING);
@@ -379,13 +450,13 @@ public class SensorService {
                 }
             }
 
-            // Eventos específicos do tipo de sensor
+            // Eventos diagnósticos pontuais (não encerram o evento de estado RUNNING/STOPPED ativo)
             if (modoMpu) {
                 if (!sensorOkMpu && (laserAnterior || !teveContatoAntes)) {
-                    eventoService.registrarTransicao(esteira, TipoEventoEsteira.MPU_FAULT, estadoAnterior,
+                    eventoService.registrarEventoPontual(esteira, TipoEventoEsteira.MPU_FAULT, estadoAnterior,
                             esteira.getEstado(), "Falha de comunicação I2C no sensor MPU-6050 " + sensor.getModelo());
                 } else if (sensorOkMpu && !laserAnterior && teveContatoAntes) {
-                    eventoService.registrarTransicao(esteira, TipoEventoEsteira.ONLINE, estadoAnterior,
+                    eventoService.registrarEventoPontual(esteira, TipoEventoEsteira.ONLINE, estadoAnterior,
                             esteira.getEstado(), "Comunicação I2C restabelecida no sensor MPU-6050 " + sensor.getModelo());
                     alertaRepository.save(new Alerta(
                             "Comunicação I2C restabelecida no sensor MPU-6050 " + sensor.getModelo() + " da esteira '" + esteira.getNome() + "'.",
@@ -393,22 +464,22 @@ public class SensorService {
                 } else if (sensorOkMpu && nivelRisco != NivelRisco.NORMAL && nivelRiscoAnterior == NivelRisco.NORMAL) {
                     double vib = sensor.getVibracaoRms() != null ? sensor.getVibracaoRms() : 0.0;
                     double giro = sensor.getVelocidadeAngular() != null ? sensor.getVelocidadeAngular() : 0.0;
-                    eventoService.registrarTransicao(esteira, TipoEventoEsteira.HIGH_VIBRATION, estadoAnterior,
+                    eventoService.registrarEventoPontual(esteira, TipoEventoEsteira.HIGH_VIBRATION, estadoAnterior,
                             esteira.getEstado(), String.format("Vibração/giro elevado no MPU-6050 %s (VibRMS=%.3fg, Giro=%.1f°/s)",
                                     sensor.getModelo(), vib, giro));
                 }
             } else if (modoHw201) {
                 boolean estavaObstruidoAntes = (nivelRiscoAnterior == NivelRisco.ATENCAO || nivelRiscoAnterior == NivelRisco.CRITICO);
                 if (objetoPresenteHw201 && !pulso && !estavaObstruidoAntes) {
-                    eventoService.registrarTransicao(esteira, TipoEventoEsteira.IR_OBSTRUCTION, estadoAnterior,
+                    eventoService.registrarEventoPontual(esteira, TipoEventoEsteira.IR_OBSTRUCTION, estadoAnterior,
                             esteira.getEstado(), "Objeto parado/obstrução detectada em frente ao sensor IR HW-201 " + sensor.getModelo());
                 }
             } else if (valorLegado == null) {
                 if (!laser && (laserAnterior || !teveContatoAntes)) {
-                    eventoService.registrarTransicao(esteira, TipoEventoEsteira.LASER_LOST, estadoAnterior,
+                    eventoService.registrarEventoPontual(esteira, TipoEventoEsteira.LASER_LOST, estadoAnterior,
                             esteira.getEstado(), "Feixe de laser interrompido no sensor " + sensor.getModelo() + " (LDR=" + ldr + ")");
                 } else if (laser && !laserAnterior && teveContatoAntes) {
-                    eventoService.registrarTransicao(esteira, TipoEventoEsteira.LASER_DETECTED, estadoAnterior,
+                    eventoService.registrarEventoPontual(esteira, TipoEventoEsteira.LASER_DETECTED, estadoAnterior,
                             esteira.getEstado(), "Feixe de laser restabelecido no sensor " + sensor.getModelo() + " (LDR=" + ldr + ")");
                 }
             }
@@ -418,8 +489,7 @@ public class SensorService {
         LeituraHistorico historico = new LeituraHistorico(
                 sensor, esteira, ldr, laser, pulso, esteira.getEstado(), pct, nivelRisco, agora
         );
-        int pulsosHistorico = pulso ? ((pulsosNaJanela != null && pulsosNaJanela > 0) ? pulsosNaJanela : 1) : 0;
-        historico.setPulsosNaJanela(pulsosHistorico);
+        historico.setPulsosNaJanela(incrementoPulsos);
         if (temMpu) {
             historico.aplicarTelemetriaMpu(mpu);
         }
@@ -447,6 +517,7 @@ public class SensorService {
         // 6. Retorna mapa com formato da resposta da API (compatível + campos MPU-6050 / HW-201)
         Map<String, Object> resposta = new java.util.LinkedHashMap<>();
         resposta.put("success", true);
+        resposta.put("duplicado", false);
         resposta.put("sensorId", sensor.getId());
         resposta.put("tipo", sensor.getTipo());
         resposta.put("valor", pct);

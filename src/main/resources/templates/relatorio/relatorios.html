@@ -157,8 +157,7 @@
     <div class="page-header">
         <div>
             <div class="page-title">Central de Relatórios</div>
-            <!-- CORRIGIDO: dados reais -->
-            <div class="page-sub" th:text="${#lists.size(alertas)} + ' alertas registrados · dados em tempo real'">0 alertas</div>
+            <div class="page-sub" th:text="${totalAlertas != null ? totalAlertas : #lists.size(alertas)} + ' alertas registrados · dados em tempo real'">0 alertas</div>
         </div>
         <div style="display:flex;gap:8px;">
             <a href="/relatorios/exportar-pdf" class="btn btn-ghost">⬇ Exportar PDF</a>
@@ -170,7 +169,7 @@
     <!-- KPI BAR — dados reais -->
     <div class="kpi-bar">
         <div class="kpi"><div class="kpi-icon ki-blue">◈</div><div>
-            <div class="kpi-val" th:text="${#lists.size(alertas)}">0</div>
+            <div class="kpi-val" th:text="${totalAlertas != null ? totalAlertas : #lists.size(alertas)}">0</div>
             <div class="kpi-lbl">Total Alertas</div>
             <div class="kpi-delta flat">● Registros no banco</div></div></div>
         <div class="kpi"><div class="kpi-icon ki-red">⚡</div><div>

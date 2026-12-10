@@ -66,29 +66,10 @@ public class EsteiraMonitorService {
             }
 
             int stopTimeout = esteira.getStopTimeoutSeconds() != null ? esteira.getStopTimeoutSeconds() : 15;
-            int offlineTimeout = esteira.getOfflineTimeoutSeconds() != null ? esteira.getOfflineTimeoutSeconds() : 15;
+            int offlineTimeout = esteira.getOfflineTimeoutSeconds() != null ? esteira.getOfflineTimeoutSeconds() : 30;
 
-            // 1. Verifica se ficou OFFLINE (sem qualquer comunicação do sensor)
-            if (esteira.getUltimoContato() != null) {
-                long segsSemContato = Duration.between(esteira.getUltimoContato(), agora).getSeconds();
-                if (segsSemContato >= offlineTimeout && estadoAtual != EstadoEsteira.OFFLINE) {
-                    log.warn("Esteira {} [ID {}] sem comunicação há {}s. Marcando como OFFLINE.",
-                            esteira.getNome(), esteira.getId(), segsSemContato);
-
-                    esteira.setEstado(EstadoEsteira.OFFLINE);
-                    eventoService.registrarTransicao(esteira, TipoEventoEsteira.OFFLINE, estadoAtual,
-                            EstadoEsteira.OFFLINE, "Sensor offline por mais de " + segsSemContato + "s");
-
-                    alertaRepository.save(new Alerta(
-                            "ALERTA CRÍTICO: A esteira '" + esteira.getNome() + "' está sem comunicação há " + segsSemContato + " segundos (OFFLINE).",
-                            agora, NivelRisco.CRITICO, esteira));
-
-                    esteiraRepository.save(esteira);
-                    continue;
-                }
-            }
-
-            // 2. Se a esteira está RUNNING, verifica se parou de receber pulsos (STOP_TIMEOUT)
+            // 1. Se a esteira está RUNNING, verifica primeiro se parou de receber pulsos (STOP_TIMEOUT),
+            // garantindo que a transição RUNNING -> STOPPED não seja engolida diretamente por OFFLINE.
             if (estadoAtual == EstadoEsteira.RUNNING) {
                 LocalDateTime refPulso = esteira.getUltimoPulso() != null ? esteira.getUltimoPulso() : esteira.getTempoFuncionamentoInicio();
                 if (refPulso != null) {
@@ -108,7 +89,27 @@ public class EsteiraMonitorService {
                                 agora, NivelRisco.CRITICO, esteira));
 
                         esteiraRepository.save(esteira);
+                        continue;
                     }
+                }
+            }
+
+            // 2. Verifica se ficou OFFLINE (sem qualquer comunicação do sensor após o timeout configurado)
+            if (esteira.getUltimoContato() != null) {
+                long segsSemContato = Duration.between(esteira.getUltimoContato(), agora).getSeconds();
+                if (segsSemContato >= offlineTimeout && estadoAtual != EstadoEsteira.OFFLINE) {
+                    log.warn("Esteira {} [ID {}] sem comunicação há {}s. Marcando como OFFLINE.",
+                            esteira.getNome(), esteira.getId(), segsSemContato);
+
+                    esteira.setEstado(EstadoEsteira.OFFLINE);
+                    eventoService.registrarTransicao(esteira, TipoEventoEsteira.OFFLINE, estadoAtual,
+                            EstadoEsteira.OFFLINE, "Sensor offline por mais de " + segsSemContato + "s");
+
+                    alertaRepository.save(new Alerta(
+                            "ALERTA CRÍTICO: A esteira '" + esteira.getNome() + "' está sem comunicação há " + segsSemContato + " segundos (OFFLINE).",
+                            agora, NivelRisco.CRITICO, esteira));
+
+                    esteiraRepository.save(esteira);
                 }
             }
         }

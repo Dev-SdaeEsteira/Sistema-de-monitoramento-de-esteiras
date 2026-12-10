@@ -17,6 +17,8 @@ public interface EventoEsteiraRepository extends JpaRepository<EventoEsteira, Lo
 
     Optional<EventoEsteira> findTopByEsteira_IdAndDataHoraFimIsNullOrderByDataHoraInicioDesc(Long esteiraId);
 
+    List<EventoEsteira> findByEsteira_IdAndDataHoraFimIsNullOrderByDataHoraInicioDesc(Long esteiraId);
+
     @EntityGraph(attributePaths = "esteira")
     List<EventoEsteira> findAllByOrderByDataHoraInicioDesc(Pageable pageable);
 

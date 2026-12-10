@@ -244,4 +244,96 @@ class IntegracaoRealEsp32Test extends BaseIntegrationTest {
         assertThat(atualizada.getStopTimeoutSeconds()).isEqualTo(15);
         assertThat(atualizada.getOfflineTimeoutSeconds()).isEqualTo(15);
     }
+
+    @Test
+    @DisplayName("TESTE 8 (C6): Watchdog deve executar RUNNING -> STOPPED -> OFFLINE com duração real e evento final aberto")
+    void teste8_watchdog_cicloRunningStoppedOffline_devePreservarStoppedEDuracoesReais() {
+        esteira.setStopTimeoutSeconds(15);
+        esteira.setOfflineTimeoutSeconds(30);
+        esteiraRepository.save(esteira);
+
+        // 1. Pulso inicial -> RUNNING com evento START aberto
+        sensorService.processarTelemetria(sensor.getId(), 1950, true, true, LocalDateTime.now(), null);
+
+        EventoEsteira startAberto = eventoRepository
+                .findTopByEsteira_IdAndDataHoraFimIsNullOrderByDataHoraInicioDesc(esteira.getId())
+                .orElseThrow();
+        assertThat(startAberto.getTipoEvento()).isEqualTo(TipoEventoEsteira.START);
+        assertThat(startAberto.getDataHoraFim()).isNull();
+
+        // 2. Simula 20s em RUNNING sem novos pulsos (mesmo que ultimoContato também > 30s, STOP deve vir antes)
+        LocalDateTime ha20s = LocalDateTime.now().minusSeconds(20);
+        startAberto.setDataHoraInicio(ha20s);
+        eventoRepository.save(startAberto);
+
+        Esteira e = esteiraRepository.findById(esteira.getId()).orElseThrow();
+        e.setUltimoPulso(ha20s);
+        e.setUltimoContato(LocalDateTime.now().minusSeconds(35));
+        esteiraRepository.save(e);
+
+        esteiraMonitorService.verificarTimeouts();
+
+        Esteira aposStop = esteiraRepository.findById(esteira.getId()).orElseThrow();
+        assertThat(aposStop.getEstado()).isEqualTo(EstadoEsteira.STOPPED);
+
+        // 3. Simula 15s em STOPPED antes do próximo ciclo de watchdog para OFFLINE
+        EventoEsteira stopAberto = eventoRepository
+                .findTopByEsteira_IdAndDataHoraFimIsNullOrderByDataHoraInicioDesc(esteira.getId())
+                .orElseThrow();
+        assertThat(stopAberto.getTipoEvento()).isEqualTo(TipoEventoEsteira.STOP);
+        stopAberto.setDataHoraInicio(LocalDateTime.now().minusSeconds(15));
+        eventoRepository.save(stopAberto);
+
+        esteiraMonitorService.verificarTimeouts();
+
+        Esteira aposOffline = esteiraRepository.findById(esteira.getId()).orElseThrow();
+        assertThat(aposOffline.getEstado()).isEqualTo(EstadoEsteira.OFFLINE);
+
+        List<EventoEsteira> eventos = eventoRepository.findByEsteira_IdOrderByDataHoraInicioDesc(
+                esteira.getId(), org.springframework.data.domain.PageRequest.of(0, 10));
+        EventoEsteira evStart = eventos.stream()
+                .filter(ev -> ev.getTipoEvento() == TipoEventoEsteira.START)
+                .findFirst().orElseThrow();
+        EventoEsteira evStop = eventos.stream()
+                .filter(ev -> ev.getTipoEvento() == TipoEventoEsteira.STOP)
+                .findFirst().orElseThrow();
+        EventoEsteira evOffline = eventos.stream()
+                .filter(ev -> ev.getTipoEvento() == TipoEventoEsteira.OFFLINE)
+                .findFirst().orElseThrow();
+
+        assertThat(evStart.getDataHoraFim()).isNotNull();
+        assertThat(evStart.getDuracaoSegundos()).isGreaterThanOrEqualTo(19L);
+        assertThat(evStop.getDataHoraFim()).isNotNull();
+        assertThat(evStop.getDuracaoSegundos()).isGreaterThanOrEqualTo(14L);
+        assertThat(evOffline.getDataHoraFim()).isNull();
+        assertThat(evOffline.getDuracaoSegundos()).isNull();
+    }
+
+    @Test
+    @DisplayName("TESTE 9 (C6): Evento diagnóstico pontual (LASER_LOST) não deve fechar START aberto")
+    void teste9_eventoPontual_naoDeveEncerrarEventoDeOperacaoEmAndamento() {
+        sensorService.processarTelemetria(sensor.getId(), 2200, true, true, LocalDateTime.now(), null);
+        sensorService.processarTelemetria(sensor.getId(), 120, false, false, LocalDateTime.now(), null);
+
+        List<EventoEsteira> eventos = eventoRepository.findByEsteira_IdOrderByDataHoraInicioDesc(
+                esteira.getId(), org.springframework.data.domain.PageRequest.of(0, 10));
+        EventoEsteira evStart = eventos.stream()
+                .filter(ev -> ev.getTipoEvento() == TipoEventoEsteira.START)
+                .findFirst().orElseThrow();
+        EventoEsteira evLaserLost = eventos.stream()
+                .filter(ev -> ev.getTipoEvento() == TipoEventoEsteira.LASER_LOST)
+                .findFirst().orElseThrow();
+
+        assertThat(evStart.getDataHoraFim()).isNull();
+        assertThat(evLaserLost.getDataHoraFim()).isNotNull();
+        assertThat(evLaserLost.getDuracaoSegundos()).isEqualTo(0L);
+    }
+
+    @Test
+    @DisplayName("TESTE 10 (C6): Nova esteira deve iniciar com timeouts padrão 15s (STOP) e 30s (OFFLINE)")
+    void teste10_esteiraNova_deveTerTimeoutsPadrao15sE30s() {
+        Esteira nova = new Esteira("Esteira Padrão C6", "Linha de Teste", true);
+        assertThat(nova.getStopTimeoutSeconds()).isEqualTo(15);
+        assertThat(nova.getOfflineTimeoutSeconds()).isEqualTo(30);
+    }
 }

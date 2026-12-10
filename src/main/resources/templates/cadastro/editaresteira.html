@@ -113,7 +113,7 @@
                         <input type="number" class="form-input" id="offlineTimeoutSeconds" th:field="*{offlineTimeoutSeconds}"
                                min="5" max="300">
                         <small style="font-size:12px;color:#4A5568;line-height:1.4;">
-                            Tempo sem comunicação da ponte USB para marcar offline e disparar alerta.
+                            Tempo sem comunicação da ponte USB (padrão 30s, maior que parada) para marcar offline e disparar alerta.
                         </small>
                     </div>
                     <input type="hidden" id="ldrThreshold" th:field="*{ldrThreshold}">

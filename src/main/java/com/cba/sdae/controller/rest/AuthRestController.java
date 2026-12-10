@@ -21,7 +21,7 @@ import java.util.Optional;
  * Autenticação via banco de dados.
  *
  * POST /api/auth/login
- * Body: { "login": "admin@sdae.com.br", "senha": "admin123" }
+ * Body: { "login": "admin@sdae.com.br", "senha": "<ADMIN_INITIAL_PASSWORD>" }
  * Resposta OK: { "nome": "Administrador", "nivel": "ADMINISTRADOR", "login": "admin@sdae.com.br" }
  *
  * O campo "login" pode ser e-mail ou matrícula.

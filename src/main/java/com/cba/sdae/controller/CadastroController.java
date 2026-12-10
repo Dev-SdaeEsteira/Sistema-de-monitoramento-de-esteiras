@@ -2,6 +2,7 @@ package com.cba.sdae.controller;
 
 import com.cba.sdae.model.Funcionario;
 import com.cba.sdae.service.FuncionarioService;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -46,6 +47,7 @@ public class CadastroController {
     }
 
     @PostMapping("/salvar")
+    @PreAuthorize("hasRole('ADMINISTRADOR')")
     public String salvar(
             @RequestParam String nome,
             @RequestParam(required = false) String sobrenome,

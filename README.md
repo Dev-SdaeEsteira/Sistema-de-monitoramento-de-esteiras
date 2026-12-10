@@ -10,7 +10,7 @@
 ![HW-201](https://img.shields.io/badge/Sensor-HW--201_IR-059669?style=for-the-badge)
 ![Thymeleaf](https://img.shields.io/badge/Thymeleaf-3.1-005F0F?style=for-the-badge&logo=thymeleaf&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)
-![Status](https://img.shields.io/badge/Build-53%2F53_Passando-10B981?style=for-the-badge)
+![Status](https://img.shields.io/badge/Build-77%2F77_Passando-10B981?style=for-the-badge)
 
 <p align="center">
   <strong>Solução ciberfísica integrada para monitoramento contínuo, contagem de peças em tempo real com sensor infravermelho HW-201 no Arduino Uno e detecção automática de paradas e obstruções em esteiras transportadoras industriais.</strong>
@@ -268,7 +268,7 @@ erDiagram
 | `GET` | `/api/sensores/{id}/historico` | Autenticado | Últimas leituras do sensor com limite configurável |
 | `GET` | `/api/sensores/leituras` | Autenticado | Listagem paginada de leituras com filtros por esteira e sensor |
 | `POST` | `/api/sensores/{id}/rotacionar-api-key` | `ENGENHEIRO`, `ADMIN` | Gera nova chave UUID para o sensor |
-| `POST` | `/api/test/sensores/{id}/comando/{cmd}` | Perfis `dev` / `test` | Simulação sem hardware (`START`, `STOP`, `OFFLINE`, `ONLINE`, `IR_OBSTRUCTION`) |
+| `POST` | `/api/test/sensores/{id}/comando/{cmd}` | Perfil `test` (`ENGENHEIRO`, `ADMIN`) | Simulação sem hardware (`START`, `STOP`, `OFFLINE`, `ONLINE`, `IR_OBSTRUCTION`) |
 
 ### Monitoramento & Operação
 | Método | Endpoint | Acesso | Descrição |
@@ -339,9 +339,9 @@ docker run -p 8080:8080 -e SPRING_DATASOURCE_URL="jdbc:mysql://host.docker.inter
 
 #### Opção C — Conectar o Arduino Uno + HW-201 via Cabo USB (sem Wi-Fi)
 ```bash
-python3 esp32/ponte_usb/sdae_usb_bridge.py --port COM3 --sensor-id 8 --api-key SUA_API_KEY
+SDAE_API_KEY="SUA_API_KEY" python3 esp32/ponte_usb/sdae_usb_bridge.py --port COM3 --sensor-id 8
 ```
-*(Por padrão a ponte envia para `http://127.0.0.1:8080`, podendo ser alterado com `--url`.)*
+*(Também suporta `--api-key-file caminho/chave.txt` com permissão `600` ou prompt interativo via `getpass`. Por padrão a ponte envia para `http://127.0.0.1:8080`, podendo ser alterado com `--url`.)*
 
 O servidor inicializará na porta **`8080`**:
 * **Landing Page:** [http://localhost:8080/welcome](http://localhost:8080/welcome)
@@ -351,11 +351,11 @@ O servidor inicializará na porta **`8080`**:
 
 ## 👥 Perfis de Acesso & Credencial Inicial
 
-O [`DataSeeder`](src/main/java/com/cba/sdae/config/DataSeeder.java) **não popula dados fictícios** de esteiras, sensores nem alertas. Quando a tabela de funcionários está completamente vazia, ele cria apenas o **administrador inicial** para permitir o primeiro acesso (também personalizável pelas variáveis de ambiente `ADMIN_INITIAL_EMAIL` e `ADMIN_INITIAL_PASSWORD`):
+O [`DataSeeder`](src/main/java/com/cba/sdae/config/DataSeeder.java) **não popula dados fictícios** de esteiras, sensores nem alertas. Quando a tabela de funcionários está completamente vazia, ele cria apenas o **administrador inicial** para permitir o primeiro acesso, configurável pelas variáveis de ambiente `ADMIN_INITIAL_EMAIL` e `ADMIN_INITIAL_PASSWORD`:
 
 | Perfil | E-mail / Login (ou Matrícula) | Senha inicial | Observação |
 |---|---|---|---|
-| **Administrador** | `admin@sdae.com.br` (ou `ADMIN001`) | `admin123` | Criado automaticamente apenas se não houver nenhum funcionário no banco |
+| **Administrador** | `admin@sdae.com.br` (ou `ADMIN001`) | Definida via `ADMIN_INITIAL_PASSWORD` | **Obrigatória em `prod`** (mínimo 8 caracteres; aplicação falha no boot se ausente/fraca). Em `dev`, se omitida, uma senha aleatória temporária é gerada e exibida uma única vez no log |
 
 A partir do painel `/admin` (logado como Administrador), cadastre os demais usuários nos perfis **Engenheiro**, **Técnico** ou **Operador** conforme a necessidade da operação/banca.
 
@@ -368,7 +368,7 @@ Para apresentar o projeto em menos de 10 minutos com dados reais no MySQL:
 1. **Apresentação Geral (Landing Page):**
    * Abra [http://localhost:8080/welcome](http://localhost:8080/welcome) e apresente o contexto industrial e a arquitetura **Arduino Uno + HW-201 + Spring Boot**.
 2. **Acesso Inicial & Cadastro Real (Administrador):**
-   * Entre com `admin@sdae.com.br` / `admin123`.
+   * Defina `ADMIN_INITIAL_PASSWORD` antes de subir o sistema (ou use a senha temporária impressa no log em modo `dev`) e entre com `admin@sdae.com.br`.
    * Em `/esteiras/nova`, cadastre a esteira (ex.: `Esteira Principal 01` — `Setor A`) e ajuste os timeouts de parada/offline.
    * Em `/sensores/novo`, cadastre o sensor **HW-201 (Infravermelho IR)** vinculado à esteira e copie o **ID** e a **`X-API-Key`** exibidos na tela de edição.
    * Em `/admin`, crie um usuário com perfil **Operador** para demonstrar o controle de acesso (RBAC).
@@ -405,7 +405,7 @@ Para apresentar o projeto em menos de 10 minutos com dados reais no MySQL:
 
 ## 🧪 Testes Automatizados
 
-O projeto conta com **53 testes automatizados** (usando banco H2 em memória restrito ao escopo `test`) abrangendo controladores REST, validação rigorosa de payload, telemetria do sensor **HW-201 IR** (passagem de peças, obstrução contínua, contagem e watchdog), restauração de timeouts padrão, disparo de alertas e eventos (`/api/eventos`), filtro de período do gráfico (`/api/dashboard/grafico-telemetria`), exportação de PDF, autenticação/RBAC e soft-delete em cascata.
+O projeto conta com **77 testes automatizados** (usando banco H2 em memória restrito ao escopo `test`) abrangendo controladores REST, validação rigorosa de payload, telemetria do sensor **HW-201 IR** (passagem de peças, obstrução contínua, contagem com idempotência por `seq`/borda e watchdog), restauração de timeouts padrão, disparo de alertas e eventos (`/api/eventos`), paginação de histórico, filtro de período do gráfico (`/api/dashboard/grafico-telemetria`), exportação de PDF, autenticação/RBAC, proteção anti-mass-assignment, política fail-fast do `DataSeeder` em produção e soft-delete com liberação de identificadores únicos.
 
 Para rodar todos os testes:
 ```bash
@@ -416,7 +416,7 @@ Para rodar todos os testes:
 Resultado esperado:
 ```text
 [INFO] Results:
-[INFO] Tests run: 53, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 77, Failures: 0, Errors: 0, Skipped: 0
 [INFO] BUILD SUCCESS
 ```
 

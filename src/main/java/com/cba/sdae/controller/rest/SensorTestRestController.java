@@ -13,6 +13,7 @@ import com.cba.sdae.service.SensorService;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -21,11 +22,12 @@ import java.util.Map;
 /**
  * Controller de testes e simulação para validação sem hardware físico (Req. 30).
  * Permite simular leituras e comandos: START, STOP, OFFLINE, ONLINE, LASER_LOST.
- * Restrito aos perfis dev e test.
+ * Restrito exclusivamente ao perfil test (bloqueado em dev e prod).
  */
 @RestController
-@Profile({"dev", "test"})
+@Profile("test & !prod")
 @RequestMapping("/api/test/sensores")
+@PreAuthorize("hasAnyRole('ENGENHEIRO', 'ADMINISTRADOR')")
 public class SensorTestRestController {
 
     private final SensorService        sensorService;

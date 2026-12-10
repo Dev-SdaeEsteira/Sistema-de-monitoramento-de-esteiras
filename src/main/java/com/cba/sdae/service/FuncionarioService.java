@@ -113,11 +113,17 @@ public class FuncionarioService {
                 throw new IllegalArgumentException("Não é possível excluir o último administrador.");
             }
 
-            funcionarioRepository.marcarComoExcluido(id, LocalDateTime.now(), usuario);
+            String nomeOriginal = f.getNome();
+            String emailOriginal = f.getEmail();
+            String matriculaOriginal = f.getMatricula();
+            String nivelOriginal = f.getNivelAcesso();
+            String emailAnonimizado = "excluido." + id + "." + System.currentTimeMillis() + "@sdae.invalid";
 
-            // Registrar auditoria
-            String detalhes = String.format("Nome: %s, Email: %s, Nível: %s",
-                f.getNome(), f.getEmail(), f.getNivelAcesso());
+            funcionarioRepository.marcarComoExcluido(id, LocalDateTime.now(), usuario, emailAnonimizado);
+
+            // Registrar auditoria preservando os identificadores originais
+            String detalhes = String.format("Nome: %s, Email: %s, Matrícula: %s, Nível: %s",
+                    nomeOriginal, emailOriginal, matriculaOriginal != null ? matriculaOriginal : "—", nivelOriginal);
             auditoriaService.registrar("EXCLUIR", "FUNCIONARIO", id, usuario, detalhes);
         });
     }

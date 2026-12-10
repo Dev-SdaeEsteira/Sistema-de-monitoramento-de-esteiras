@@ -11,6 +11,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -34,6 +35,7 @@ import java.io.IOException;
 
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfig {
 
     private final SdaeUserDetailsService userDetailsService;
@@ -79,7 +81,9 @@ public class SecurityConfig {
         http
                 .authorizeHttpRequests(auth -> auth
                         // ── Público ────────────────────────────────────────────
-                        .requestMatchers("/", "/welcome", "/login", "/cadastro", "/cadastro/salvar").permitAll()
+                        .requestMatchers("/", "/welcome", "/login").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/cadastro").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/cadastro/salvar").hasRole("ADMINISTRADOR")
                         .requestMatchers("/css/**", "/js/**", "/images/**", "/static/**", "/favicon.ico", "/webjars/**").permitAll()
 
                         // ── API de autenticação ────────────────────────────────
@@ -119,12 +123,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/sensores/*/leitura").permitAll()
                         .requestMatchers("/api/test/**").access((authentication, context) ->
                                 new org.springframework.security.authorization.AuthorizationDecision(
-                                        environment.acceptsProfiles(Profiles.of("test"))
-                                                || (authentication.get() != null
+                                        environment.acceptsProfiles(Profiles.of("test & !prod"))
+                                                && authentication.get() != null
                                                 && authentication.get().isAuthenticated()
                                                 && authentication.get().getAuthorities().stream().anyMatch(a ->
                                                 a.getAuthority().equals("ROLE_ENGENHEIRO")
-                                                        || a.getAuthority().equals("ROLE_ADMINISTRADOR")))
+                                                        || a.getAuthority().equals("ROLE_ADMINISTRADOR"))
                                 ))
 
                         // Escrita em esteiras/sensores: só ENGENHEIRO ou ADMINISTRADOR.
@@ -137,8 +141,14 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.DELETE, "/api/esteiras/**", "/api/sensores/**")
                         .hasAnyRole("ENGENHEIRO", "ADMINISTRADOR")
 
-                        // Alertas: exclusão restrita a ENGENHEIRO/ADMINISTRADOR.
-                        .requestMatchers(HttpMethod.DELETE, "/api/alertas/**")
+                        // Alertas, eventos e dashboard: escrita/exclusão restrita a ENGENHEIRO/ADMINISTRADOR.
+                        .requestMatchers(HttpMethod.POST, "/api/alertas/**", "/api/eventos/**", "/api/dashboard/**")
+                        .hasAnyRole("ENGENHEIRO", "ADMINISTRADOR")
+                        .requestMatchers(HttpMethod.PUT, "/api/alertas/**", "/api/eventos/**", "/api/dashboard/**")
+                        .hasAnyRole("ENGENHEIRO", "ADMINISTRADOR")
+                        .requestMatchers(HttpMethod.PATCH, "/api/alertas/**", "/api/eventos/**", "/api/dashboard/**")
+                        .hasAnyRole("ENGENHEIRO", "ADMINISTRADOR")
+                        .requestMatchers(HttpMethod.DELETE, "/api/alertas/**", "/api/eventos/**", "/api/dashboard/**")
                         .hasAnyRole("ENGENHEIRO", "ADMINISTRADOR")
 
                         // Funcionários: gestão de pessoas é só ADMINISTRADOR

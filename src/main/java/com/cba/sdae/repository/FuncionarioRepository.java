@@ -15,10 +15,16 @@ import org.springframework.data.jpa.repository.Modifying;
 public interface FuncionarioRepository extends JpaRepository<Funcionario, Long> {
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("UPDATE Funcionario f SET f.excluidoEm = :excluidoEm, f.excluidoPor = :excluidoPor WHERE f.id = :id AND f.excluidoEm IS NULL")
+    @Query("UPDATE Funcionario f SET f.excluidoEm = :excluidoEm, f.excluidoPor = :excluidoPor, "
+            + "f.email = :emailAnonimizado, f.matricula = NULL, f.cpf = NULL "
+            + "WHERE f.id = :id AND f.excluidoEm IS NULL")
     int marcarComoExcluido(@Param("id") Long id,
                            @Param("excluidoEm") LocalDateTime excluidoEm,
-                           @Param("excluidoPor") String excluidoPor);
+                           @Param("excluidoPor") String excluidoPor,
+                           @Param("emailAnonimizado") String emailAnonimizado);
+
+    @Query(value = "SELECT * FROM funcionarios WHERE id = :id", nativeQuery = true)
+    Optional<Funcionario> findByIdIncluindoExcluidos(@Param("id") Long id);
 
     Optional<Funcionario> findByEmail(String email);
 

@@ -9,6 +9,7 @@ import com.cba.sdae.service.SensorService;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
 
 @Controller
@@ -31,6 +32,15 @@ public class EsteiraController {
         this.alertaService  = alertaService;
         this.eventoService  = eventoService;
         this.leituraRepo    = leituraRepo;
+    }
+
+    @InitBinder
+    public void initBinder(WebDataBinder binder) {
+        binder.setAllowedFields(
+                "id", "nome", "localizacao", "ativa",
+                "ldrThreshold", "stopTimeoutSeconds", "offlineTimeoutSeconds",
+                "minimumPulses", "sampleIntervalMs"
+        );
     }
 
     @GetMapping

@@ -73,11 +73,10 @@ const char* API_KEY     = "SUA_CHAVE_COPIADA_DO_SITE";
 ```
 
 ### 2. Ponte USB (Serial → HTTPS)
-Basta passar `--url` com o domínio público:
+Basta passar `--url` com o domínio público e fornecer a chave via variável de ambiente `SDAE_API_KEY` (ou `--api-key-file`):
 ```bash
-python esp32/ponte_usb/sdae_usb_bridge.py \
+SDAE_API_KEY="SUA_CHAVE_COPIADA_DO_SITE" python3 esp32/ponte_usb/sdae_usb_bridge.py \
   --port COM3 \
   --url https://sdae-monitoramento-esteiras.onrender.com \
-  --sensor-id 1 \
-  --api-key SUA_CHAVE_COPIADA_DO_SITE
+  --sensor-id 1
 ```

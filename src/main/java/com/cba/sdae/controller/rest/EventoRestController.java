@@ -4,6 +4,7 @@ import com.cba.sdae.model.EventoEsteira;
 import com.cba.sdae.service.EsteiraService;
 import com.cba.sdae.service.EventoEsteiraService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -14,6 +15,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/eventos")
+@PreAuthorize("isAuthenticated()")
 public class EventoRestController {
 
     private final EventoEsteiraService eventoService;
@@ -26,16 +28,18 @@ public class EventoRestController {
     }
 
     @GetMapping
-    public List<EventoEsteira> listar(@RequestParam(defaultValue = "30") int qtd) {
-        return eventoService.listarMaisRecentes(qtd);
+    public List<EventoEsteira> listar(@RequestParam(defaultValue = "0") int pagina,
+                                      @RequestParam(defaultValue = "30") int qtd) {
+        return eventoService.listarMaisRecentes(pagina, qtd);
     }
 
     @GetMapping("/esteira/{esteiraId}")
     public ResponseEntity<List<EventoEsteira>> porEsteira(@PathVariable Long esteiraId,
+                                                          @RequestParam(defaultValue = "0") int pagina,
                                                           @RequestParam(defaultValue = "30") int qtd) {
         if (esteiraService.buscarPorId(esteiraId).isEmpty()) {
             return ResponseEntity.notFound().build();
         }
-        return ResponseEntity.ok(eventoService.listarPorEsteira(esteiraId, qtd));
+        return ResponseEntity.ok(eventoService.listarPorEsteira(esteiraId, pagina, qtd));
     }
 }

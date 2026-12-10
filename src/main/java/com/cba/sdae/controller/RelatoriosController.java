@@ -38,15 +38,16 @@ public class RelatoriosController {
     // ── Página de relatórios ──────────────────────────────────────
     @GetMapping
     public String relatorios(Model model) {
-        var alertas  = alertaService.listarTodos();
+        var alertas  = alertaService.listarMaisRecentes(200);
         var sensores = sensorService.listarTodos();
 
-        long totalNormal  = alertas.stream().filter(a -> a.getNivelRisco() == NivelRisco.NORMAL).count();
-        long totalAtencao = alertas.stream().filter(a -> a.getNivelRisco() == NivelRisco.ATENCAO).count();
-        long totalCritico = alertas.stream().filter(a -> a.getNivelRisco() == NivelRisco.CRITICO).count();
+        long totalNormal  = alertaService.contarPorNivelRisco(NivelRisco.NORMAL);
+        long totalAtencao = alertaService.contarPorNivelRisco(NivelRisco.ATENCAO);
+        long totalCritico = alertaService.contarPorNivelRisco(NivelRisco.CRITICO);
 
         model.addAttribute("relatorios",   relatorioService.listarTodos());
         model.addAttribute("alertas",      alertas);
+        model.addAttribute("totalAlertas", alertaService.contarTotal());
         model.addAttribute("sensores",     sensores);
         model.addAttribute("totalNormal",  totalNormal);
         model.addAttribute("totalAtencao", totalAtencao);

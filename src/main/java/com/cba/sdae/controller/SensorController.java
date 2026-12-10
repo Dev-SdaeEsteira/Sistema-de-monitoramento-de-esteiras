@@ -9,6 +9,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
 
 @Controller
@@ -25,6 +26,11 @@ public class SensorController {
         this.sensorService      = sensorService;
         this.esteiraService     = esteiraService;
         this.funcionarioService = funcionarioService;
+    }
+
+    @InitBinder
+    public void initBinder(WebDataBinder binder) {
+        binder.setAllowedFields("id", "modelo", "descricao", "tipo", "leituraAtual");
     }
 
     @GetMapping

@@ -46,7 +46,7 @@ public class Esteira {
     private Integer stopTimeoutSeconds = 15;
 
     @Column(name = "offline_timeout_seconds", nullable = false)
-    private Integer offlineTimeoutSeconds = 15;
+    private Integer offlineTimeoutSeconds = 30;
 
     @Column(name = "minimum_pulses", nullable = false)
     private Integer minimumPulses = 2;
@@ -145,7 +145,7 @@ public class Esteira {
     public boolean isStopTimeoutInformado()        { return stopTimeoutInformado; }
 
     public Integer getOfflineTimeoutSeconds()      { return offlineTimeoutSeconds; }
-    public void setOfflineTimeoutSeconds(Integer o){ this.offlineTimeoutSeconds = o != null ? o : 15; this.offlineTimeoutInformado = (o != null); }
+    public void setOfflineTimeoutSeconds(Integer o){ this.offlineTimeoutSeconds = o != null ? o : 30; this.offlineTimeoutInformado = (o != null); }
     public boolean isOfflineTimeoutInformado()     { return offlineTimeoutInformado; }
 
     public Integer getMinimumPulses()              { return minimumPulses; }

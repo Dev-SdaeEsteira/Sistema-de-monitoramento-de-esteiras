@@ -53,6 +53,7 @@
 #if defined(ESP32)
   #include <esp_task_wdt.h>
   #define PLACA_NOME "ESP32"
+  #define SDAE_IRAM_ATTR IRAM_ATTR
   const uint8_t PINO_HW201  = 18;
   const uint8_t PINO_BUZZER = 19;
   #if MODO_TRANSPORTE_WIFI
@@ -63,6 +64,7 @@
   #endif
 #elif defined(ESP8266)
   #define PLACA_NOME "ESP8266"
+  #define SDAE_IRAM_ATTR IRAM_ATTR
   const uint8_t PINO_HW201  = 4;
   const uint8_t PINO_BUZZER = 5;
   #if MODO_TRANSPORTE_WIFI
@@ -71,24 +73,24 @@
     #include "secrets.h"
   #endif
 #else
-  // Arduino Uno / Nano (ATmega328P — alvo principal do SDAE)
+  // Arduino Uno / Nano (ATmega328P — alvo principal do SDAE; D2 = INT0)
   #include <avr/wdt.h>
   #define PLACA_NOME "Arduino Uno (USB Serial)"
+  #define SDAE_IRAM_ATTR
   const uint8_t PINO_HW201  = 2;
   const uint8_t PINO_BUZZER = 8;
 #endif
 
 // ── 1. PARÂMETROS DO SENSOR HW-201 E FILTRAGEM ANTI-RUÍDO ───────────────
 // No HW-201 com LM393: LOW (0) = Objeto detectado | HIGH (1) = Livre
-const uint8_t ESTADO_DETECCAO          = LOW;
+const uint8_t ESTADO_DETECCAO = LOW;
 
-// Amostragem a 500 Hz (2 ms) + filtro de estabilidade de 5 amostras (10 ms)
-// Rejeita ruídos EMI do motor sem bloquear a borda de liberação de peças rápidas
-const unsigned long INTERVALO_LEITURA_MS = 2;
-const uint8_t AMOSTRAS_CONFIRMACAO       = 5;
-
-// Cooldown mínimo entre entradas consecutivas de peças (aplicado só na borda de entrada)
-const unsigned long COOLDOWN_PECA_MS     = 80;
+// Interrupção de hardware (FALLING) no Pino D2 + debounce temporal não-bloqueante via millis()
+// Captura peças rápidas sem delay() bloqueante nem perda durante transmissões seriais/HTTP
+const unsigned long DEBOUNCE_PULSO_MS       = 40;
+// Amostragem secundária (100 Hz / 30 ms estáveis) só para detectar obstrução IR contínua
+const unsigned long INTERVALO_PRESENCA_MS   = 10;
+const uint8_t AMOSTRAS_PRESENCA_CONFIRMACAO = 3;
 
 // ── 2. TEMPOS DE TELEMETRIA E SINCRONIZAÇÃO ─────────────────────────────
 const unsigned long INTERVALO_ENVIO_MS   = 1000;  // Heartbeat a cada 1s
@@ -98,10 +100,13 @@ const unsigned long DURACAO_BIPE_MS      = 180;   // Duração de cada bipe de p
 unsigned long stopTimeoutMs              = 15000; // Padrão 15s (atualizado via SDAE_TIMEOUT)
 
 // ── 3. VARIÁVEIS DE ESTADO (ZERO ALOCAÇÃO DINÂMICA NA SRAM) ─────────────
+volatile uint16_t pulsosIsrPendentes    = 0;
+volatile unsigned long ultimaBordaIsrMs = 0;
+volatile bool primeiraBordaIsr          = true;
+
 unsigned long ultimoTempoLeitura = 0;
 unsigned long ultimoTempoEnvio   = 0;
 unsigned long tempoUltimoPulso   = 0;
-unsigned long ultimoPulsoAceito  = 0;
 unsigned long ultimoSyncHostMs   = 0;
 unsigned long fimBipeBuzzerMs    = 0;
 bool buzzerAtivoLigado           = false;
@@ -115,6 +120,7 @@ bool objetoPresenteAgora    = false;
 bool estadoMudouNestaJanela = false;
 uint16_t pulsosPendentes    = 0;     // Preservado até confirmação de envio (zero perda)
 unsigned long totalPulsos   = 0;
+unsigned long seqEnvio      = 1;     // ID monotônico do pacote (idempotência no back-end)
 
 // Sincronização com o back-end via Ponte USB
 bool sincronizadoComSistema = false;
@@ -122,7 +128,7 @@ bool modoManutencao         = false;
 bool backendEmParada        = false;
 
 // Buffers estáticos (evitam fragmentação de heap em Arduino Uno com 2 KB SRAM)
-char payloadBuf[160];
+char payloadBuf[176];
 char bufferCmdSerial[48];
 uint8_t indiceCmdSerial = 0;
 
@@ -174,12 +180,44 @@ void manterWifiNaoBloqueante(unsigned long agora) {
 }
 #endif
 
-// ── 6. LEITURA DO HW-201 COM GLITCH FILTER + DEBOUNCE POR BORDA ─────────
-void verificarSensor(unsigned long agora) {
+// ── 6. INTERRUPÇÃO POR BORDA (FALLING) + DEBOUNCE TEMPORAL + PRESENÇA ──
+void SDAE_IRAM_ATTR isrPulsoHw201() {
+    unsigned long agora = millis();
+    if (primeiraBordaIsr || (agora - ultimaBordaIsrMs) >= DEBOUNCE_PULSO_MS) {
+        primeiraBordaIsr = false;
+        ultimaBordaIsrMs = agora;
+        if (pulsosIsrPendentes < 65000) {
+            pulsosIsrPendentes++;
+        }
+    }
+}
+
+void coletarPulsosIsr(unsigned long agora) {
+    noInterrupts();
+    uint16_t novos = pulsosIsrPendentes;
+    pulsosIsrPendentes = 0;
+    interrupts();
+
+    if (novos > 0) {
+        recebeuPrimeiroPulso = true;
+        tempoUltimoPulso     = agora;
+        uint32_t soma        = (uint32_t)pulsosPendentes + novos;
+        pulsosPendentes      = (soma > 65000UL) ? 65000 : (uint16_t)soma;
+        totalPulsos         += novos;
+
+        Serial.print(F(">>> [PECA DETECTADA] +"));
+        Serial.print(novos);
+        Serial.print(F(" | Total: "));
+        Serial.println(totalPulsos);
+    }
+}
+
+void verificarPresencaObjeto(unsigned long agora) {
+    (void)agora;
     uint8_t leituraBruta = (uint8_t)digitalRead(PINO_HW201);
 
     if (leituraBruta == ultimoBrutoPino) {
-        if (contadorEstavel < AMOSTRAS_CONFIRMACAO) {
+        if (contadorEstavel < AMOSTRAS_PRESENCA_CONFIRMACAO) {
             contadorEstavel++;
         }
     } else {
@@ -187,25 +225,11 @@ void verificarSensor(unsigned long agora) {
         contadorEstavel = 1;
     }
 
-    // Só aceita transição após 10 ms contínuos estáveis (filtra ruído EMI / trepidação)
-    if (contadorEstavel >= AMOSTRAS_CONFIRMACAO && leituraBruta != estadoEstavelPino) {
+    // Atualiza estado contínuo de obstrução/caminho livre sem bloquear pulsos da ISR
+    if (contadorEstavel >= AMOSTRAS_PRESENCA_CONFIRMACAO && leituraBruta != estadoEstavelPino) {
         estadoEstavelPino      = leituraBruta;
         objetoPresenteAgora    = (estadoEstavelPino == ESTADO_DETECCAO);
         estadoMudouNestaJanela = true;
-
-        // Cooldown aplicado apenas na borda de entrada de peça (não mascara a liberação!)
-        if (objetoPresenteAgora) {
-            if (!recebeuPrimeiroPulso || (agora - ultimoPulsoAceito) >= COOLDOWN_PECA_MS) {
-                recebeuPrimeiroPulso = true;
-                ultimoPulsoAceito    = agora;
-                tempoUltimoPulso     = agora;
-                pulsosPendentes++;
-                totalPulsos++;
-
-                Serial.print(F(">>> [PECA DETECTADA] Total: "));
-                Serial.println(totalPulsos);
-            }
-        }
     }
 }
 
@@ -264,7 +288,8 @@ void enviarTelemetria(unsigned long agora) {
     bool houvePulso = (pulsosPendentes > 0);
     snprintf(
         payloadBuf, sizeof(payloadBuf),
-        "{\"pulsoDetectado\":%s,\"pulsosNaJanela\":%u,\"objetoDetectado\":%s,\"laserDetectado\":%s,\"valorLdr\":%d}",
+        "{\"seq\":%lu,\"pulsoDetectado\":%s,\"pulsosNaJanela\":%u,\"objetoDetectado\":%s,\"laserDetectado\":%s,\"valorLdr\":%d}",
+        seqEnvio,
         houvePulso ? "true" : "false",
         pulsosPendentes,
         objetoPresenteAgora ? "true" : "false",
@@ -298,13 +323,14 @@ void enviarTelemetria(unsigned long agora) {
     http.end();
 
     if (httpCode >= 200 && httpCode < 300) {
-        // Só zera os pulsos acumulados quando o servidor confirma recebimento (HTTP 2xx)
+        // Só zera os pulsos acumulados e avança seq quando o servidor confirma recebimento (HTTP 2xx)
         pulsosPendentes        = 0;
         estadoMudouNestaJanela = false;
+        if (++seqEnvio == 0) seqEnvio = 1;
     } else {
         Serial.print(F("[HTTP] Falha (codigo "));
         Serial.print(httpCode);
-        Serial.println(F(") — pulsos mantidos para proxima tentativa."));
+        Serial.println(F(") — pulsos e seq mantidos para proxima tentativa."));
     }
 #else
     // Modo Ponte USB Serial (sdae_usb_bridge.py)
@@ -313,6 +339,7 @@ void enviarTelemetria(unsigned long agora) {
 
     pulsosPendentes        = 0;
     estadoMudouNestaJanela = false;
+    if (++seqEnvio == 0) seqEnvio = 1;
 #endif
 }
 
@@ -375,6 +402,8 @@ void setup() {
     ultimoBrutoPino     = estadoEstavelPino;
     objetoPresenteAgora = (estadoEstavelPino == ESTADO_DETECCAO);
 
+    attachInterrupt(digitalPinToInterrupt(PINO_HW201), isrPulsoHw201, FALLING);
+
     Serial.println(F("\n=============================================="));
     Serial.println(F("  SDAE — Monitoramento de Esteira (HW-201 IR)"));
     Serial.print(F("  Placa: ")); Serial.println(F(PLACA_NOME));
@@ -391,6 +420,7 @@ void setup() {
 #else
     Serial.println(F("  Transporte: Cabo USB Serial (sdae_usb_bridge.py)"));
 #endif
+    Serial.println(F("  Interrupcao HW-201: FALLING + debounce 40ms"));
     Serial.println(F("  Watchdog Hardware: ATIVO"));
     Serial.println(F("==============================================\n"));
 
@@ -409,13 +439,16 @@ void loop() {
     manterWifiNaoBloqueante(agora);
 #endif
 
-    // 1. Amostragem rápida do HW-201 (500 Hz) com filtro de estabilidade de 10 ms
-    if ((agora - ultimoTempoLeitura) >= INTERVALO_LEITURA_MS) {
+    // 1. Coleta pulsos acumulados pela interrupção de hardware (FALLING)
+    coletarPulsosIsr(agora);
+
+    // 2. Amostragem secundária não-bloqueante para detectar obstrução IR contínua
+    if ((agora - ultimoTempoLeitura) >= INTERVALO_PRESENCA_MS) {
         ultimoTempoLeitura = agora;
-        verificarSensor(agora);
+        verificarPresencaObjeto(agora);
     }
 
-    // 2. Envio de telemetria: heartbeat 1s ou disparo imediato (>=100ms) em passagem/mudança
+    // 3. Envio de telemetria: heartbeat 1s ou disparo imediato (>=100ms) em passagem/mudança
     unsigned long desdeUltimoEnvio = agora - ultimoTempoEnvio;
     if (desdeUltimoEnvio >= INTERVALO_ENVIO_MS ||
         ((pulsosPendentes > 0 || estadoMudouNestaJanela) && desdeUltimoEnvio >= ENVIO_MIN_MS)) {

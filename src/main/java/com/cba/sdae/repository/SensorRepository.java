@@ -20,11 +20,14 @@ public interface SensorRepository extends JpaRepository<Sensor, Long> {
     @Query("SELECT s FROM Sensor s JOIN FETCH s.esteira WHERE s.id = :id")
     Optional<Sensor> findByIdForUpdate(@Param("id") Long id);
 
-    @Modifying(flushAutomatically = true)
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE Sensor s SET s.excluidoEm = :excluidoEm, s.excluidoPor = :excluidoPor WHERE s.id = :id AND s.excluidoEm IS NULL")
     int marcarComoExcluido(@Param("id") Long id,
                            @Param("excluidoEm") LocalDateTime excluidoEm,
                            @Param("excluidoPor") String excluidoPor);
+
+    @Query(value = "SELECT * FROM sensores WHERE id = :id", nativeQuery = true)
+    Optional<Sensor> findByIdIncluindoExcluidos(@Param("id") Long id);
 
     List<Sensor> findByEsteira_Id(Long esteiraId);
 

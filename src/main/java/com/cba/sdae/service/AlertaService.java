@@ -24,8 +24,13 @@ public class AlertaService {
     }
 
     public List<Alerta> listarMaisRecentes(int limite) {
-        int qtd = Math.clamp(limite, 1, 500);
-        return alertaRepository.findByOrderByDataHoraDesc(PageRequest.of(0, qtd));
+        return listarPaginado(0, Math.clamp(limite, 1, 500));
+    }
+
+    public List<Alerta> listarPaginado(int pagina, int tamanho) {
+        int page = Math.max(0, pagina);
+        int size = Math.clamp(tamanho, 1, 200);
+        return alertaRepository.findByOrderByDataHoraDesc(PageRequest.of(page, size));
     }
 
     // Busca um alerta pelo ID

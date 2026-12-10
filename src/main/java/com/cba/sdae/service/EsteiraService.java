@@ -164,24 +164,24 @@ public class EsteiraService {
         esteiraRepository.findById(id).ifPresent(esteira -> {
             String usuario = getUsuarioAtual();
             LocalDateTime agora = LocalDateTime.now();
+            String nomeEsteira = esteira.getNome();
+            String localizacaoEsteira = esteira.getLocalizacao();
 
             List<Sensor> sensoresVinculados = sensorRepository.findByEsteira_Id(id);
+            int qtdSensores = sensoresVinculados.size();
             for (Sensor sensor : sensoresVinculados) {
-                sensor.setExcluidoEm(agora);
-                sensor.setExcluidoPor(usuario);
-                sensorRepository.marcarComoExcluido(sensor.getId(), agora, usuario);
-                sensorService.limparCacheAlerta(sensor.getId());
-                auditoriaService.registrar("EXCLUIR", "SENSOR", sensor.getId(), usuario,
-                        String.format("Excluído em cascata com a esteira '%s' (ID %d)", esteira.getNome(), id));
+                Long sensorId = sensor.getId();
+                sensorRepository.marcarComoExcluido(sensorId, agora, usuario);
+                sensorService.limparCacheAlerta(sensorId);
+                auditoriaService.registrar("EXCLUIR", "SENSOR", sensorId, usuario,
+                        String.format("Excluído em cascata com a esteira '%s' (ID %d)", nomeEsteira, id));
             }
 
-            esteira.setExcluidoEm(agora);
-            esteira.setExcluidoPor(usuario);
             esteiraRepository.marcarComoExcluida(id, agora, usuario);
 
             // Registrar auditoria
             String detalhes = String.format("Nome: %s, Localização: %s, Sensores removidos: %d",
-                esteira.getNome(), esteira.getLocalizacao(), sensoresVinculados.size());
+                    nomeEsteira, localizacaoEsteira, qtdSensores);
             auditoriaService.registrar("EXCLUIR", "ESTEIRA", id, usuario, detalhes);
         });
     }

@@ -5,6 +5,7 @@ import com.cba.sdae.service.FuncionarioService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
@@ -14,6 +15,7 @@ import java.util.Map;
 // Protegido por hasRole("ADMINISTRADOR") em /api/funcionarios/** — ver SecurityConfig.
 @RestController
 @RequestMapping("/api/funcionarios")
+@PreAuthorize("hasRole('ADMINISTRADOR')")
 public class FuncionarioRestController {
 
     private final FuncionarioService funcionarioService;

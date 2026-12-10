@@ -151,9 +151,12 @@
                 <button type="button" id="btnRotacionarApiKey" th:attr="data-sensor-id=${sensor.id}" class="btn btn-ghost" style="padding:8px 14px;color:#B45309;border-color:rgba(245,158,11,.4);">↻ Rotacionar Chave</button>
             </div>
             <div style="margin-top:12px;">
-                <div style="font-size:11px;font-family:var(--font-mono);color:#64748B;margin-bottom:4px;">COMANDO PONTE USB:</div>
+                <div style="font-size:11px;font-family:var(--font-mono);color:#64748B;margin-bottom:4px;">COMANDO PONTE USB (VIA VARIÁVEL DE AMBIENTE):</div>
                 <code id="cmdPonteUsb" style="display:block;font-size:12px;padding:8px 10px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:4px;word-break:break-all;"
-                      th:text="'python esp32/ponte_usb/sdae_usb_bridge.py --sensor-id ' + ${sensor.id} + ' --api-key ' + ${sensor.apiKey}">python esp32/ponte_usb/sdae_usb_bridge.py --sensor-id 1 --api-key ...</code>
+                      th:text="'SDAE_API_KEY=' + ${sensor.apiKey} + ' python3 esp32/ponte_usb/sdae_usb_bridge.py --sensor-id ' + ${sensor.id}">SDAE_API_KEY=... python3 esp32/ponte_usb/sdae_usb_bridge.py --sensor-id 1</code>
+                <div style="font-size:11px;color:var(--muted);margin-top:4px;">
+                    Windows PowerShell: use <code>$env:SDAE_API_KEY="SUA_CHAVE"; python esp32/ponte_usb/sdae_usb_bridge.py --sensor-id <span th:text="${sensor.id}">1</span></code> ou <code>--api-key-file chave.txt</code> (nunca passe a chave como argumento CLI).
+                </div>
             </div>
         </div>
     </div>
@@ -194,7 +197,7 @@
                     if (resp && resp.apiKey) {
                         campo.value = resp.apiKey;
                         if (cmdUsb) {
-                            cmdUsb.textContent = `python esp32/ponte_usb/sdae_usb_bridge.py --sensor-id ${sensorId} --api-key ${resp.apiKey}`;
+                            cmdUsb.textContent = `SDAE_API_KEY=${resp.apiKey} python3 esp32/ponte_usb/sdae_usb_bridge.py --sensor-id ${sensorId}`;
                         }
                         alert('Nova Chave de API gerada! Atualize a ponte USB do Arduino Uno.');
                     }

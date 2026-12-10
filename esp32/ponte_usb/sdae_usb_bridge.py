@@ -4,28 +4,33 @@ Ponte USB (Serial) -> HTTP resiliente para o sistema SDAE.
 
 Lê as linhas "SDAE_JSON:{...}" enviadas pelo Arduino Uno/Nano ou ESP32
 (sensor HW-201 IR / MPU-6050) pelo cabo USB e encaminha via HTTP POST
-(com Keep-Alive e zero perda de contagem) para a API do Spring Boot:
+(com Keep-Alive, fila FIFO em memória e backoff exponencial) para a API Spring Boot:
     POST http://<host>:<port>/api/sensores/<sensor_id>/leitura
     Header: X-API-Key: <api_key>
 
 Dependência única:
     pip install pyserial
 
-Exemplos de uso:
-    python sdae_usb_bridge.py --list-ports
-    python sdae_usb_bridge.py --port COM3 --sensor-id 1 --api-key SUA_CHAVE
-    python sdae_usb_bridge.py --sensor-id 1 --api-key SUA_CHAVE   # autodetecta porta USB
+Autenticação (nunca passe a chave via argumento CLI para evitar exposição em `ps aux`):
+    1) Variável de ambiente: SDAE_API_KEY="<sua_chave>" python3 sdae_usb_bridge.py --sensor-id 1
+    2) Arquivo protegido:    python3 sdae_usb_bridge.py --sensor-id 1 --api-key-file ~/.sdae_api_key
+    3) Prompt interativo:    omita os dois acima em terminal interativo (leitura oculta via getpass)
 """
 
 from __future__ import annotations
 
 import argparse
+from collections import deque
+from datetime import datetime
+import getpass
 import http.client
 import json
+import logging
+import os
+import stat
 import sys
 import threading
 import time
-from datetime import datetime
 from typing import Any, Optional
 from urllib.parse import urlparse
 
@@ -44,6 +49,16 @@ TERMOS_PLACAS_USB = (
     "wch",
 )
 INTERVALO_RESYNC_SEG = 4.0
+MAX_ITENS_FILA_LOCAL = 256
+MAX_PULSOS_POR_ENVIO = 500
+ENV_VAR_API_KEY = "SDAE_API_KEY"
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+log = logging.getLogger("sdae_usb_bridge")
 
 
 def importar_pyserial():
@@ -52,11 +67,8 @@ def importar_pyserial():
         from serial.tools import list_ports  # type: ignore
         return serial, list_ports
     except ImportError:
-        print(
-            "[ERRO] Biblioteca 'pyserial' não encontrada.\n"
-            "Instale com:\n"
-            "    pip install pyserial\n",
-            file=sys.stderr,
+        log.error(
+            "Biblioteca 'pyserial' não encontrada. Instale com: pip install pyserial"
         )
         sys.exit(1)
 
@@ -87,6 +99,49 @@ def detectar_porta_automatica() -> Optional[str]:
     return None
 
 
+def ler_api_key_arquivo(caminho: str) -> str:
+    caminho_expandido = os.path.expanduser(caminho)
+    if not os.path.isfile(caminho_expandido):
+        raise FileNotFoundError(f"Arquivo de chave não encontrado: {caminho_expandido}")
+
+    if os.name == "posix":
+        modo = stat.S_IMODE(os.stat(caminho_expandido).st_mode)
+        if modo & 0o077:
+            log.warning(
+                "Permissões amplas (%o) no arquivo '%s'. Recomenda-se restringir com: chmod 600 %s",
+                modo,
+                caminho_expandido,
+                caminho_expandido,
+            )
+
+    with open(caminho_expandido, "r", encoding="utf-8") as arq:
+        for linha in arq:
+            chave = linha.strip()
+            if chave:
+                return chave
+
+    raise ValueError(f"Arquivo de chave vazio: {caminho_expandido}")
+
+
+def obter_api_key(api_key_file: Optional[str]) -> str:
+    chave_env = os.environ.get(ENV_VAR_API_KEY, "").strip()
+    if chave_env:
+        return chave_env
+
+    if api_key_file:
+        return ler_api_key_arquivo(api_key_file)
+
+    if sys.stdin is not None and sys.stdin.isatty():
+        chave_prompt = getpass.getpass("Informe a X-API-Key do sensor: ").strip()
+        if chave_prompt:
+            return chave_prompt
+
+    raise ValueError(
+        f"API key ausente. Defina a variável de ambiente {ENV_VAR_API_KEY} "
+        "ou informe --api-key-file <caminho> (nunca passe a chave na linha de comando)."
+    )
+
+
 def extrair_payload_serial(linha: str) -> Optional[dict[str, Any]]:
     """Extrai o dicionário JSON de uma linha começando com 'SDAE_JSON:'."""
     texto = linha.strip()
@@ -95,14 +150,19 @@ def extrair_payload_serial(linha: str) -> Optional[dict[str, Any]]:
     bruto = texto[len(PREFIXO_JSON):].strip()
     try:
         dados = json.loads(bruto)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as err:
+        log.warning("json_serial_invalido erro=%s trecho=%r", err, bruto[:120])
         return None
-    return dados if isinstance(dados, dict) else None
+    if not isinstance(dados, dict):
+        log.warning("json_serial_nao_objeto tipo=%s", type(dados).__name__)
+        return None
+    return dados
 
 
 def montar_payload_api(dados_serial: dict[str, Any]) -> dict[str, Any]:
     """Monta o corpo JSON completo aceito por POST /api/sensores/{id}/leitura."""
     chaves_aceitas = (
+        "seq",
         "valor",
         "valorLdr",
         "laserDetectado",
@@ -127,76 +187,85 @@ def montar_payload_api(dados_serial: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-class EstadoTelemetriaAcumulada:
+def _extrair_pulsos_item(payload: dict[str, Any]) -> int:
+    pulsos_raw = payload.get("pulsosNaJanela")
+    if pulsos_raw is not None:
+        try:
+            return max(0, int(pulsos_raw))
+        except (TypeError, ValueError):
+            pass
+    return 1 if payload.get("pulsoDetectado") else 0
+
+
+class FilaTelemetriaLocal:
     """
-    Buffer thread-safe com coalescing de heartbeats e preservação estrita de pulsos:
-    mesmo se o servidor ficar lento ou cair temporariamente, os pulsos são acumulados
-    e entregues integralmente assim que a API responder HTTP 2xx.
+    Fila FIFO thread-safe em memória (capacidade limitada) que preserva integralmente
+    cada leitura recebida — incluindo `seq`, eventos com `pulsos=0` (obstrução/laser/falha)
+    e re-enfileiramento no topo em falhas transitórias de rede/servidor.
     """
 
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._disponivel = threading.Event()
-        self._pulsos_pendentes = 0
-        self._ultimo_bruto: Optional[dict[str, Any]] = None
-        self._ultimo_payload: Optional[dict[str, Any]] = None
+    def __init__(self, max_itens: int = MAX_ITENS_FILA_LOCAL) -> None:
+        self._max_itens = max(1, max_itens)
+        self._cond = threading.Condition()
+        self._fila: deque[tuple[dict[str, Any], dict[str, Any]]] = deque()
 
-    def registrar(self, dados_serial: dict[str, Any], payload_api: dict[str, Any]) -> None:
-        with self._lock:
-            pulsos_raw = payload_api.get("pulsosNaJanela")
-            if pulsos_raw is not None:
-                try:
-                    pulsos = max(0, int(pulsos_raw))
-                except (TypeError, ValueError):
-                    pulsos = 1 if payload_api.get("pulsoDetectado") else 0
-            else:
-                pulsos = 1 if payload_api.get("pulsoDetectado") else 0
+    def _preservar_pulsos_descartados(
+        self,
+        bruto_descartado: dict[str, Any],
+        payload_descartado: dict[str, Any],
+    ) -> None:
+        pulsos_perdidos = _extrair_pulsos_item(payload_descartado)
+        seq_desc = payload_descartado.get("seq", "-")
+        log.warning(
+            "fila_cheia capacidade=%d descartando_leitura seq=%s pulsos=%d",
+            self._max_itens,
+            seq_desc,
+            pulsos_perdidos,
+        )
+        if pulsos_perdidos > 0 and self._fila:
+            prox_bruto, prox_payload = self._fila[0]
+            atual = _extrair_pulsos_item(prox_payload)
+            combinado = min(MAX_PULSOS_POR_ENVIO, atual + pulsos_perdidos)
+            prox_payload["pulsosNaJanela"] = combinado
+            prox_payload["pulsoDetectado"] = True
+            prox_bruto["pulsosNaJanela"] = combinado
+            prox_bruto["pulsoDetectado"] = True
 
-            self._pulsos_pendentes += pulsos
-            self._ultimo_bruto = dict(dados_serial)
-            self._ultimo_payload = dict(payload_api)
-            self._disponivel.set()
+    def enfileirar(self, dados_serial: dict[str, Any], payload_api: dict[str, Any]) -> None:
+        with self._cond:
+            if len(self._fila) >= self._max_itens:
+                descartado_bruto, descartado_payload = self._fila.popleft()
+                self._preservar_pulsos_descartados(descartado_bruto, descartado_payload)
+            self._fila.append((dict(dados_serial), dict(payload_api)))
+            self._cond.notify()
 
-    def consumir_snapshot(
-        self, timeout: float = 0.5
-    ) -> Optional[tuple[dict[str, Any], dict[str, Any], int]]:
-        if not self._disponivel.wait(timeout=timeout):
-            return None
-        with self._lock:
-            self._disponivel.clear()
-            if self._ultimo_payload is None or self._ultimo_bruto is None:
+    def consumir_proximo(
+        self, timeout: float = 0.5, parar_event: Optional[threading.Event] = None
+    ) -> Optional[tuple[dict[str, Any], dict[str, Any]]]:
+        with self._cond:
+            if not self._fila:
+                self._cond.wait(timeout=timeout)
+            if not self._fila or (parar_event is not None and parar_event.is_set()):
                 return None
+            return self._fila.popleft()
 
-            pulsos_envio = self._pulsos_pendentes
-            payload = dict(self._ultimo_payload)
-            bruto = dict(self._ultimo_bruto)
+    def recolocar_na_frente(
+        self, dados_serial: dict[str, Any], payload_api: dict[str, Any]
+    ) -> None:
+        with self._cond:
+            if len(self._fila) >= self._max_itens:
+                descartado_bruto, descartado_payload = self._fila.pop()
+                self._preservar_pulsos_descartados(descartado_bruto, descartado_payload)
+            self._fila.appendleft((dict(dados_serial), dict(payload_api)))
+            self._cond.notify()
 
-            # Preserva pulsos acumulados no payload de saída (cap por envio alinhado ao backend)
-            pulsos_neste_envio = min(pulsos_envio, 500)
-            self._pulsos_pendentes -= pulsos_neste_envio
-            if self._pulsos_pendentes > 0:
-                self._disponivel.set()
-
-            if "pulsosNaJanela" in payload or pulsos_neste_envio > 0:
-                payload["pulsosNaJanela"] = pulsos_neste_envio
-                bruto["pulsosNaJanela"] = pulsos_neste_envio
-            if pulsos_neste_envio > 0:
-                payload["pulsoDetectado"] = True
-                bruto["pulsoDetectado"] = True
-
-            return bruto, payload, pulsos_neste_envio
-
-    def restaurar_pulsos(self, pulsos: int) -> None:
-        """Devolve pulsos ao acumulador quando ocorre erro transitório de rede/servidor."""
-        if pulsos <= 0:
-            return
-        with self._lock:
-            self._pulsos_pendentes += pulsos
-            self._disponivel.set()
+    def notificar(self) -> None:
+        with self._cond:
+            self._cond.notify_all()
 
     def pendentes(self) -> int:
-        with self._lock:
-            return self._pulsos_pendentes
+        with self._cond:
+            return len(self._fila)
 
 
 class ClienteHttpKeepAlive:
@@ -273,6 +342,8 @@ def enviar_leitura_http(
 
 def formatar_resumo_mpu(dados: dict[str, Any]) -> str:
     partes = []
+    if "seq" in dados:
+        partes.append(f"Seq={dados['seq']}")
     if "vibracaoRmsG" in dados:
         partes.append(f"VibRMS={dados['vibracaoRmsG']}g")
     if "gyroPicoDps" in dados:
@@ -302,7 +373,7 @@ def executar_ponte(
     timeout_http: float,
 ) -> None:
     serial_mod, _ = importar_pyserial()
-    acumulador = EstadoTelemetriaAcumulada()
+    fila = FilaTelemetriaLocal()
     cliente_http = ClienteHttpKeepAlive(
         base_url=base_url,
         sensor_id=sensor_id,
@@ -310,23 +381,22 @@ def executar_ponte(
         timeout=timeout_http,
     )
 
-    print("============================================================")
-    print("  SDAE — Ponte USB (Serial) -> API REST Spring Boot")
-    print("============================================================")
-    print(f"  Porta USB : {porta or 'Autodetecção dinâmica'} ({baud} baud)")
-    print(f"  Servidor  : {base_url.rstrip('/')}/api/sensores/{sensor_id}/leitura")
-    print("  Modo      : Keep-Alive + Acúmulo de Pulsos (Zero Perda)")
-    print("  Pressione Ctrl+C para encerrar.")
-    print("============================================================\n")
+    log.info("============================================================")
+    log.info("  SDAE — Ponte USB (Serial) -> API REST Spring Boot")
+    log.info("============================================================")
+    log.info("  Porta USB : %s (%d baud)", porta or "Autodetecção dinâmica", baud)
+    log.info("  Servidor  : %s/api/sensores/%d/leitura", base_url.rstrip("/"), sensor_id)
+    log.info("  Modo      : Keep-Alive + Fila FIFO Local (%d itens)", MAX_ITENS_FILA_LOCAL)
+    log.info("  Pressione Ctrl+C para encerrar.")
+    log.info("============================================================")
 
     try:
         while True:
             # Redescobre porta USB a cada tentativa quando --port não foi fixado
             porta_alvo = porta or detectar_porta_automatica()
             if not porta_alvo:
-                print(
-                    f"[{hora_atual()}] Nenhuma placa USB detectada. "
-                    "Conecte o Arduino/ESP32 (nova busca em 3s)..."
+                log.warning(
+                    "usb_nao_detectado Conecte o Arduino/ESP32 (nova busca em 3s)..."
                 )
                 time.sleep(3)
                 continue
@@ -338,9 +408,8 @@ def executar_ponte(
                     timeout=0.2,
                     write_timeout=1.0,
                 ) as ser:
-                    print(
-                        f"[{hora_atual()}] Conectado à porta {porta_alvo}. "
-                        "Aguardando leituras do sensor (HW-201)..."
+                    log.info(
+                        "usb_conectado porta=%s aguardando_leituras_sensor", porta_alvo
                     )
                     parar_worker = threading.Event()
                     lock_tx = threading.Lock()
@@ -360,13 +429,14 @@ def executar_ponte(
                         nonlocal ultimo_timeout_enviado, ultimo_estado_enviado
                         nonlocal ultimo_resync_ts, backoff_http
                         while not parar_worker.is_set():
-                            snap = acumulador.consumir_snapshot(timeout=0.5)
-                            if snap is None:
+                            item = fila.consumir_proximo(timeout=0.5, parar_event=parar_worker)
+                            if item is None:
                                 continue
 
-                            dados_item, payload_item, pulsos_enviados = snap
+                            dados_item, payload_item = item
                             status, resposta = cliente_http.enviar(payload_item)
                             resumo = formatar_resumo_mpu(dados_item)
+                            seq_item = payload_item.get("seq", "-")
 
                             if 200 <= status < 300:
                                 backoff_http = 0.5
@@ -394,30 +464,49 @@ def executar_ponte(
                                     enfileirar_cmd(b"SDAE_PING\n")
                                     ultimo_resync_ts = agora_mono
 
-                                print(
-                                    f"[{hora_atual()}] OK ({status}) | {resumo} -> "
-                                    f"Esteira={estado} | Risco={risco}"
+                                log.info(
+                                    "http_ok status=%d %s -> Esteira=%s Risco=%s pendentes=%d",
+                                    status,
+                                    resumo,
+                                    estado,
+                                    risco,
+                                    fila.pendentes(),
                                 )
                             elif status == 401:
-                                print(
-                                    f"[{hora_atual()}] ERRO 401 (Chave de API inválida para o sensor {sensor_id}). "
-                                    "Confira o parâmetro --api-key."
+                                log.error(
+                                    "http_401 sensor_id=%d seq=%s Chave de API inválida. "
+                                    "Confira a variável %s ou --api-key-file.",
+                                    sensor_id,
+                                    seq_item,
+                                    ENV_VAR_API_KEY,
                                 )
                             elif status == 404:
-                                print(
-                                    f"[{hora_atual()}] ERRO 404 (Sensor ID {sensor_id} não encontrado no sistema)."
+                                log.error(
+                                    "http_404 sensor_id=%d seq=%s Sensor não encontrado no sistema.",
+                                    sensor_id,
+                                    seq_item,
                                 )
                             elif status in (0, 429, 500, 502, 503, 504):
-                                # Erro transitório: devolve pulsos para zero perda e aguarda backoff
-                                acumulador.restaurar_pulsos(pulsos_enviados)
-                                print(
-                                    f"[{hora_atual()}] FALHA TRANSITÓRIA HTTP ({status}) | {resumo} | "
-                                    f"Pulsos preservados={acumulador.pendentes()} -> retry em {backoff_http:.1f}s"
+                                fila.recolocar_na_frente(dados_item, payload_item)
+                                log.warning(
+                                    "falha_transitoria status=%d seq=%s %s fila_pendente=%d retry_em=%.1fs detalhe=%s",
+                                    status,
+                                    seq_item,
+                                    resumo,
+                                    fila.pendentes(),
+                                    backoff_http,
+                                    resposta[:160],
                                 )
                                 parar_worker.wait(timeout=backoff_http)
                                 backoff_http = min(backoff_http * 2.0, 5.0)
                             else:
-                                print(f"[{hora_atual()}] FALHA HTTP ({status}) | {resumo} -> {resposta}")
+                                log.error(
+                                    "falha_http status=%d seq=%s %s resposta=%s",
+                                    status,
+                                    seq_item,
+                                    resumo,
+                                    resposta[:200],
+                                )
 
                     worker = threading.Thread(target=trabalhador_http, daemon=True)
                     worker.start()
@@ -440,26 +529,30 @@ def executar_ponte(
                             dados = extrair_payload_serial(linha)
                             if dados is None:
                                 if mostrar_serial:
-                                    print(f"  [SERIAL] {linha}")
+                                    log.info("[SERIAL] %s", linha)
                                 continue
 
                             payload_api = montar_payload_api(dados)
                             if not payload_api:
+                                log.warning("payload_vazio_ignorado linha=%r", linha[:120])
                                 continue
 
-                            acumulador.registrar(dados, payload_api)
+                            fila.enfileirar(dados, payload_api)
                     finally:
                         parar_worker.set()
+                        fila.notificar()
                         worker.join(timeout=2.0)
 
             except serial_mod.SerialException as e:
-                print(
-                    f"[{hora_atual()}] Conexão USB perdida em {porta_alvo} ({e}). "
-                    "Tentando reconectar em 2s..."
+                log.warning(
+                    "usb_desconectado porta=%s erro=%s reconexao_em=2s pendentes=%d",
+                    porta_alvo,
+                    e,
+                    fila.pendentes(),
                 )
                 time.sleep(2)
     except KeyboardInterrupt:
-        print("\n[INFO] Ponte USB encerrada pelo usuário.")
+        log.info("ponte_encerrada_usuario pendentes=%d", fila.pendentes())
     finally:
         cliente_http.fechar()
 
@@ -480,6 +573,7 @@ def hora_atual() -> str:
 
 def criar_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
+        allow_abbrev=False,
         description="Ponte USB Serial (Arduino Uno / ESP32 + HW-201 / MPU-6050) para a API do SDAE."
     )
     parser.add_argument(
@@ -509,8 +603,8 @@ def criar_parser() -> argparse.ArgumentParser:
         help="ID do sensor cadastrado no SDAE (ex.: 1).",
     )
     parser.add_argument(
-        "--api-key",
-        help="Chave de API (X-API-Key) do sensor, visível na tela /sensores/editar/{id}.",
+        "--api-key-file",
+        help="Caminho para arquivo com a X-API-Key do sensor (alternativa à env var SDAE_API_KEY).",
     )
     parser.add_argument(
         "--mostrar-serial",
@@ -534,15 +628,21 @@ def main() -> None:
         listar_portas()
         return
 
-    if not args.sensor_id or not args.api_key:
-        parser.error("Informe --sensor-id e --api-key (ou use --list-ports para listar as portas).")
+    if not args.sensor_id:
+        parser.error("Informe --sensor-id (ou use --list-ports para listar as portas).")
+
+    try:
+        api_key = obter_api_key(args.api_key_file)
+    except (FileNotFoundError, ValueError, OSError) as exc:
+        log.error("%s", exc)
+        sys.exit(2)
 
     executar_ponte(
         porta=args.port,
         baud=args.baud,
         base_url=args.url,
         sensor_id=args.sensor_id,
-        api_key=args.api_key,
+        api_key=api_key,
         mostrar_serial=args.mostrar_serial,
         timeout_http=args.timeout,
     )

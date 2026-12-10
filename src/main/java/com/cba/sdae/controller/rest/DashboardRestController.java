@@ -10,6 +10,7 @@ import com.cba.sdae.service.EsteiraService;
 import com.cba.sdae.service.EventoEsteiraService;
 import com.cba.sdae.service.SensorService;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -24,6 +25,7 @@ import java.util.*;
  */
 @RestController
 @RequestMapping("/api/dashboard")
+@PreAuthorize("isAuthenticated()")
 public class DashboardRestController {
 
     private final EsteiraService             esteiraService;

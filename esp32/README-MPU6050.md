@@ -90,14 +90,13 @@ Ideal se a rede Wi-Fi da faculdade/laboratório bloquear comunicação entre dis
    ```bash
    python esp32/ponte_usb/sdae_usb_bridge.py --list-ports
    ```
-4. Execute a ponte apontando para o seu sensor:
+4. Execute a ponte informando a chave via variável de ambiente `SDAE_API_KEY` (ou `--api-key-file chave.txt`):
    ```bash
-   python esp32/ponte_usb/sdae_usb_bridge.py \
+   SDAE_API_KEY="COLE_AQUI_A_CHAVE_DO_SENSOR" python3 esp32/ponte_usb/sdae_usb_bridge.py \
      --port COM3 \
-     --sensor-id 1 \
-     --api-key COLE_AQUI_A_CHAVE_DO_SENSOR
+     --sensor-id 1
    ```
-   *(No Linux, use `--port /dev/ttyUSB0` ou omita `--port` para detecção automática.)*
+   *(No Linux, use `--port /dev/ttyUSB0` ou omita `--port` para detecção automática; no Windows PowerShell, use `$env:SDAE_API_KEY="..."`.)*
 
 ---
 
