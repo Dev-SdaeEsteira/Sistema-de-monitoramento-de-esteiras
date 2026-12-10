@@ -99,6 +99,57 @@ def detectar_porta_automatica() -> Optional[str]:
     return None
 
 
+def carregar_env_usb(env_file: Optional[str] = None) -> Optional[str]:
+    """
+    Carrega variáveis locais de `.env.usb` (ignorado pelo Git) usando setdefault,
+    preservando variáveis já exportadas no ambiente e argumentos explícitos da CLI.
+    """
+    candidatos = (
+        [os.path.expanduser(env_file)]
+        if env_file
+        else [
+            os.path.join(os.getcwd(), ".env.usb"),
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env.usb"),
+        ]
+    )
+
+    alvo: Optional[str] = None
+    for caminho in candidatos:
+        if os.path.isfile(caminho):
+            alvo = caminho
+            break
+
+    if alvo is None:
+        if env_file:
+            raise FileNotFoundError(f"Arquivo de configuração USB não encontrado: {candidatos[0]}")
+        return None
+
+    if os.name == "posix":
+        modo = stat.S_IMODE(os.stat(alvo).st_mode)
+        if modo & 0o077:
+            log.warning(
+                "Permissões amplas (%o) no arquivo '%s'. Recomenda-se restringir com: chmod 600 %s",
+                modo,
+                alvo,
+                alvo,
+            )
+
+    with open(alvo, "r", encoding="utf-8") as arq:
+        for linha in arq:
+            texto = linha.strip()
+            if not texto or texto.startswith("#") or "=" not in texto:
+                continue
+            chave, valor = texto.split("=", 1)
+            chave = chave.strip()
+            valor = valor.strip()
+            if len(valor) >= 2 and ((valor[0] == valor[-1] == '"') or (valor[0] == valor[-1] == "'")):
+                valor = valor[1:-1]
+            if chave:
+                os.environ.setdefault(chave, valor)
+
+    return alvo
+
+
 def ler_api_key_arquivo(caminho: str) -> str:
     caminho_expandido = os.path.expanduser(caminho)
     if not os.path.isfile(caminho_expandido):
@@ -137,7 +188,7 @@ def obter_api_key(api_key_file: Optional[str]) -> str:
             return chave_prompt
 
     raise ValueError(
-        f"API key ausente. Defina a variável de ambiente {ENV_VAR_API_KEY} "
+        f"API key ausente. Defina {ENV_VAR_API_KEY} (ou crie .env.usb local) "
         "ou informe --api-key-file <caminho> (nunca passe a chave na linha de comando)."
     )
 
@@ -583,7 +634,8 @@ def criar_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--port",
-        help="Porta serial (ex.: COM3 no Windows ou /dev/ttyUSB0 no Linux). Se omitida, detecta automaticamente.",
+        help="Porta serial (ex.: COM3 no Windows ou /dev/ttyUSB0 no Linux). "
+             "Pode ser definida via SDAE_PORT; se omitida, detecta automaticamente.",
     )
     parser.add_argument(
         "--baud",
@@ -593,18 +645,22 @@ def criar_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--url",
-        default="http://127.0.0.1:8080",
-        help="URL base do servidor Spring Boot (padrão: http://127.0.0.1:8080). "
+        default=None,
+        help="URL base do servidor Spring Boot (padrão: SDAE_URL ou http://127.0.0.1:8080). "
              "Use 127.0.0.1 em vez de localhost no Windows para evitar atraso de IPv6.",
     )
     parser.add_argument(
         "--sensor-id",
         type=int,
-        help="ID do sensor cadastrado no SDAE (ex.: 1).",
+        help="ID do sensor cadastrado no SDAE (ou defina SDAE_SENSOR_ID no ambiente/.env.usb).",
     )
     parser.add_argument(
         "--api-key-file",
         help="Caminho para arquivo com a X-API-Key do sensor (alternativa à env var SDAE_API_KEY).",
+    )
+    parser.add_argument(
+        "--env-file",
+        help="Caminho alternativo para arquivo .env.usb (padrão: .env.usb na raiz ou esp32/ponte_usb/.env.usb).",
     )
     parser.add_argument(
         "--mostrar-serial",
@@ -620,6 +676,19 @@ def criar_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def resolver_sensor_id(sensor_id_cli: Optional[int]) -> Optional[int]:
+    if sensor_id_cli is not None:
+        return sensor_id_cli
+    raw = os.environ.get("SDAE_SENSOR_ID", "").strip()
+    if not raw:
+        return None
+    try:
+        val = int(raw)
+        return val if val > 0 else None
+    except ValueError:
+        return None
+
+
 def main() -> None:
     parser = criar_parser()
     args = parser.parse_args()
@@ -628,8 +697,20 @@ def main() -> None:
         listar_portas()
         return
 
-    if not args.sensor_id:
-        parser.error("Informe --sensor-id (ou use --list-ports para listar as portas).")
+    try:
+        env_carregado = carregar_env_usb(args.env_file)
+        if env_carregado:
+            log.info("config_usb_carregada arquivo=%s", env_carregado)
+    except (FileNotFoundError, OSError) as exc:
+        log.error("%s", exc)
+        sys.exit(2)
+
+    sensor_id = resolver_sensor_id(args.sensor_id)
+    if not sensor_id:
+        parser.error(
+            "Informe --sensor-id ou defina SDAE_SENSOR_ID no ambiente/.env.usb "
+            "(ou use --list-ports para listar as portas)."
+        )
 
     try:
         api_key = obter_api_key(args.api_key_file)
@@ -637,11 +718,14 @@ def main() -> None:
         log.error("%s", exc)
         sys.exit(2)
 
+    porta = args.port or os.environ.get("SDAE_PORT", "").strip() or None
+    base_url = args.url or os.environ.get("SDAE_URL", "").strip() or "http://127.0.0.1:8080"
+
     executar_ponte(
-        porta=args.port,
+        porta=porta,
         baud=args.baud,
-        base_url=args.url,
-        sensor_id=args.sensor_id,
+        base_url=base_url,
+        sensor_id=sensor_id,
         api_key=api_key,
         mostrar_serial=args.mostrar_serial,
         timeout_http=args.timeout,

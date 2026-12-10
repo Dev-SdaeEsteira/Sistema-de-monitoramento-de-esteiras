@@ -339,9 +339,14 @@ docker run -p 8080:8080 -e SPRING_DATASOURCE_URL="jdbc:mysql://host.docker.inter
 
 #### Opção C — Conectar o Arduino Uno + HW-201 via Cabo USB (sem Wi-Fi)
 ```bash
+# Opção rápida: usando variável de ambiente
 SDAE_API_KEY="SUA_API_KEY" python3 esp32/ponte_usb/sdae_usb_bridge.py --port COM3 --sensor-id 8
+
+# Ou crie um arquivo local ".env.usb" (ignorado pelo Git, baseado em esp32/ponte_usb/.env.usb.example)
+# com SDAE_SENSOR_ID e SDAE_API_KEY específicos de cada PC (ex.: Casa=7, Escola=8) e rode apenas:
+python3 esp32/ponte_usb/sdae_usb_bridge.py
 ```
-*(Também suporta `--api-key-file caminho/chave.txt` com permissão `600` ou prompt interativo via `getpass`. Por padrão a ponte envia para `http://127.0.0.1:8080`, podendo ser alterado com `--url`.)*
+*(Também suporta `--api-key-file caminho/chave.txt` com permissão `600` ou prompt interativo via `getpass`. Por padrão a ponte envia para `http://127.0.0.1:8080`, podendo ser alterado com `--url` ou `SDAE_URL`.)*
 
 O servidor inicializará na porta **`8080`**:
 * **Landing Page:** [http://localhost:8080/welcome](http://localhost:8080/welcome)
